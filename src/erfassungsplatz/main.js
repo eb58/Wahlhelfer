@@ -13,10 +13,14 @@ import { loadStapel, saveStapel, toUpload } from './stapelStorage.js';
 import { getWahlDefinition } from './wahl.js';
 import { getWahllokalStatus } from '../api/wahllokalAnzeige.js';
 import { findWahllokal, getFortschritt } from './wahllokal.js';
+import { MIN_KURZE_KANTE, createLiveKamera, isLiveKameraMoeglich } from './liveKamera.js';
+import { createVorabUpload } from './vorabUpload.js';
 
 const $ = id => document.querySelector(`#${id}`);
 // Das Wahllokal steht im Link (?wahllokal=12518); jedes Wahllokal bekommt seinen eigenen Link.
 const wahllokalNummer = new URL(globalThis.location.href).searchParams.get('wahllokal');
+// Mit &diagnose im Link steht nach jeder Aufnahme, wie lange ihre Schritte dauerten - zum Messen auf dem Geraet.
+const diagnose = new URL(globalThis.location.href).searchParams.has('diagnose');
 // fremderStapel: gespeicherter Stapel, der nicht zu Wahl oder Wahllokal passt - er laesst sich nur verwerfen.
 const state = { typ: undefined, stapel: undefined, fremderStapel: undefined, pending: undefined, busy: false, wahlHash: undefined, lokal: undefined };
 if (wahllokalNummer) $('kopfTitel').textContent = `Wahllokal ${wahllokalNummer}`;
@@ -49,6 +53,7 @@ const renderStapel = () => {
   $('zettelVerwerfen').disabled = state.busy;
   $('stapelVerwerfen').hidden = !(state.fremderStapel || stapel?.zettel.length === 0) || state.busy || !!state.pending;
   $('stapelVerwerfen').textContent = state.fremderStapel ? 'Nicht passenden Stapel verwerfen' : 'Leeren Stapel verwerfen';
+  syncKamera();
 };
 
 const node = (tag, content) => Object.assign(document.createElement(tag), { textContent: content });
@@ -121,6 +126,32 @@ const showAufnahme = (imageData, result) => {
   $('aufnahmeBereich').hidden = false;
 };
 
+/*
+ * Am Smartphone laeuft die Kamera im Hintergrund, solange ein Stapel aufgenommen wird (liveKamera.js);
+ * ein Tipp nimmt dann sofort auf. Ohne Live-Kamera oder auf Wunsch geht es ueber die Kamera-App.
+ */
+const kamera = !mitVorschau && isLiveKameraMoeglich() ? createLiveKamera({ video: $('liveVideo') }) : undefined;
+let kameraAus = false;
+const syncKamera = () => {
+  if (!kamera) return;
+  const laufen = !kameraAus && !!state.stapel && !$('ansichtErfassen').hidden && !globalThis.document.hidden;
+  if (laufen && !kamera.aktiv) kamera.start().then(() => {
+    const { videoWidth, videoHeight } = $('liveVideo');
+    $('liveAufloesung').textContent = `${videoWidth}×${videoHeight}`;
+    if (Math.min(videoWidth, videoHeight) < MIN_KURZE_KANTE)
+      throw new Error(`nur ${videoWidth}×${videoHeight} Pixel`);
+    renderStapel();
+  }).catch(error => {
+    kamera.stop();
+    kameraAus = true;
+    showError($('erfassenStatus'), new Error(`Live-Kamera nicht verfügbar (${error.message}) – es wird die Kamera-App verwendet.`));
+    renderStapel();
+  });
+  if (!laufen && kamera.aktiv) kamera.stop();
+  $('liveKamera').hidden = !kamera.aktiv;
+  $('kameraAppKnopf').hidden = !kamera.aktiv || !!state.pending;
+};
+
 /** Loescht die vorherige Wertung, sobald eine neue Aufnahme angestossen wird - sonst
  *  bliebe bei einem abgebrochenen Kamerabild das alte Ergebnis fehlerhaft stehen. */
 const clearWertung = () => {
@@ -135,7 +166,37 @@ const clearWertung = () => {
   $('aufnahmeBereich').hidden = true;
 };
 
-const capture = async file => {
+/**
+ * Arbeitsanzeige im Aufnahmeknopf: Text und Laufband, solange aufgenommen und erkannt wird. Erst nach
+ * zwei Bildwechseln geht es weiter - sonst blockierte die Erkennung die Seite, bevor die Anzeige steht.
+ */
+const zeigeArbeit = async an => {
+  const knopf = $('erfassenKnopf');
+  knopf.toggleAttribute('data-arbeitet', an);
+  knopf.setAttribute('aria-busy', String(an));
+  if (an) {
+    knopf.dataset.text ??= $('erfassenKnopfText').textContent;
+    $('erfassenKnopfText').textContent = 'Stimmzettel wird erkannt …';
+    await new Promise(resolve => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve)));
+  } else if (knopf.dataset.text) {
+    $('erfassenKnopfText').textContent = knopf.dataset.text;
+    delete knopf.dataset.text;
+  }
+};
+
+/** Schritte der letzten Aufnahme mit Dauer, fuer `&diagnose`. */
+const zeigeMessung = schritte => {
+  if (!diagnose) return;
+  $('messung').textContent = schritte.map(([name, wert]) => `${name} ${wert}`).join(' · ');
+  $('messung').hidden = false;
+};
+const ms = start => `${Math.round(globalThis.performance.now() - start)} ms`;
+
+/**
+ * `beleg`: die Aufnahme ist schon der Beleg (Live-Kamera) und wird nicht noch einmal verkleinert.
+ * `schritte`: was davor schon gemessen wurde (die Aufnahme selbst), fuer `&diagnose`.
+ */
+const capture = async (file, { beleg = false, schritte = [] } = {}) => {
   if (!state.stapel || state.busy || state.pending || state.stapel.zettel.length >= state.stapel.soll) return;
   state.busy = true;
   renderStapel();
@@ -145,28 +206,39 @@ const capture = async file => {
   delete status.dataset.art;
   let imageData;
   try {
+    await zeigeArbeit(true);
     if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type))
       throw new Error('Aufnahme muss ein PNG-, JPEG-, WebP- oder GIF-Bild sein.');
     // Erkannt wird der Beleg, nicht die Kameraaufnahme: so reproduziert der gespeicherte Beleg die Wertung.
-    let bild = await toBeleg(file);
+    let start = globalThis.performance.now();
+    let bild = beleg ? file : await toBeleg(file);
+    if (!beleg) schritte.push(['Beleg', ms(start)]);
+    start = globalThis.performance.now();
     imageData = await toImageData(bild);
+    schritte.push(['Bild lesen', ms(start)], ['Größe', `${imageData.width}×${imageData.height}`]);
+    start = globalThis.performance.now();
     let result = await state.typ.recognize(imageData);
+    schritte.push(['Erkennung', ms(start)]);
     // Quer gespeichert: den Beleg aus der Aufnahme aufrecht neu erzeugen und genau ihn erneut erkennen.
     if (result.rotation) {
+      start = globalThis.performance.now();
       bild = await toBeleg(file, result.rotation);
       imageData = await toImageData(bild);
       result = await state.typ.recognize(imageData);
+      schritte.push(['aufgerichtet erneut', ms(start)]);
     }
     state.pending = { result, bild };
     showWertung(result);
     showAufnahme(imageData, result);
-    $('erfassenKnopfText').textContent = 'Nächsten Stimmzettel aufnehmen';
+    $('erfassenKnopf').dataset.text = 'Nächsten Stimmzettel aufnehmen';
   } catch (error) {
     // Auch ohne Wertung hilft das Bild zu sehen, was an der Aufnahme nicht stimmt.
     if (imageData) showAufnahme(imageData);
     showError(status, error);
   } finally {
+    zeigeMessung(schritte);
     state.busy = false;
+    zeigeArbeit(false);
     renderStapel();
   }
 };
@@ -181,8 +253,29 @@ const handleFileSelection = event => {
   if (file) capture(file);
 };
 
-// `capture="environment"` uebergibt die Bedienung an die rueckseitige Kamera.
-$('erfassenKnopf').addEventListener('click', () => { clearWertung(); openInput($('erfassenEingabe')); });
+// Mit Live-Kamera nimmt der Knopf das naechste Videobild auf; sonst uebergibt `capture="environment"`
+// die Bedienung an die rueckseitige Kamera der Kamera-App.
+$('erfassenKnopf').addEventListener('click', async () => {
+  clearWertung();
+  if (!kamera?.aktiv) return openInput($('erfassenEingabe'));
+  $('erfassenKnopf').disabled = true;
+  await zeigeArbeit(true);
+  const start = globalThis.performance.now();
+  try {
+    const file = await kamera.capture();
+    const { videoWidth, videoHeight } = $('liveVideo');
+    await capture(file, { beleg: true, schritte: [['Kamera', `${videoWidth}×${videoHeight}`], ['Aufnahme', ms(start)]] });
+  } catch (error) { showError($('erfassenStatus'), error); }
+  finally { zeigeArbeit(false); renderStapel(); }
+});
+// Die Kamera-App bekommt die Kamera nur, wenn die Seite sie freigibt.
+$('kameraAppKnopf').addEventListener('click', () => {
+  kameraAus = true;
+  clearWertung();
+  renderStapel();
+  openInput($('erfassenEingabe'));
+});
+globalThis.document.addEventListener('visibilitychange', () => renderStapel());
 $('dateiKnopf').addEventListener('click', () => { clearWertung(); openInput($('dateiEingabe')); });
 $('erfassenEingabe').addEventListener('change', handleFileSelection);
 $('dateiEingabe').addEventListener('change', handleFileSelection);
@@ -226,12 +319,16 @@ $('stapelForm').addEventListener('submit', async event => {
   } catch (error) { showError($('stapelStatus'), error); }
   finally { state.busy = false; renderStapel(); }
 });
+// Belege gehen schon nach dem Bestaetigen zum Server; beim Senden bleibt dann kaum etwas uebrig.
+const upload = createVorabUpload({ put: putBild, hash: async bild => sha256(await bild.arrayBuffer()) });
 $('zettelBestaetigen').addEventListener('click', async () => {
   if (!state.pending || state.busy) return;
   state.busy = true;
   renderStapel();
   try {
-    await storeStapel(addZettel(state.stapel, state.pending.result, state.pending.bild));
+    const { bild } = state.pending;
+    await storeStapel(addZettel(state.stapel, state.pending.result, bild));
+    upload.vorab(bild);
     clearWertung();
     renderStapel();
   } catch (error) { showError($('stapelStatus'), error); }
@@ -244,9 +341,9 @@ $('stapelSenden').addEventListener('click', async () => {
   state.busy = true;
   renderStapel();
   try {
-    const upload = await toUpload(state.stapel);
-    for (const [hash, bild] of upload.bilder) await putBild(hash, bild);
-    const response = await api('stapel', upload.stapel);
+    const { stapel, bilder } = await toUpload(state.stapel);
+    for (const [hash, bild] of bilder) await upload.sicherstellen(hash, bild);
+    const response = await api('stapel', stapel);
     await storeStapel(undefined);
     $('stapelStatus').textContent = `Stapel ${response.id.slice(0, 8)} vom Server gespeichert. Noch keine endgültige Zählfreigabe.`;
     delete $('stapelStatus').dataset.art;

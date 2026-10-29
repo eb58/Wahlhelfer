@@ -118,6 +118,17 @@ Siehe `docs/Konzeptstudie_Digitaler_Wahlassistent.md`, der implementierte Erkenn
   (vor dem Stapel die Stapelgroesse, waehrend des Stapels Fortschritt und Aufnahme, waehrend einer
   Wertung nur diese, am Ende Kontrolle und Senden). Das Wahllokal kommt allein aus dem Link
   (`?wahllokal=12518`, `findWahllokal()`); eine Auswahl gibt es bewusst nicht, angemeldet wird trotzdem.
+- Am Smartphone laeuft waehrend eines Stapels die Live-Kamera (`liveKamera.js`): ein Tipp nimmt das
+  naechste Videobild auf und liefert es gleich als Beleg (`toBeleg(video)`). Bewusst kein
+  `ImageCapture.takePhoto()` (hing am 15.10. nach 4-5 Aufnahmen); kommt binnen 3 s kein neues Videobild,
+  Fehler und Neustart - nie das vorige Bild, sonst zaehlte ein Zettel doppelt. Die Aufloesung wird beim
+  Oeffnen mit `resizeMode: 'none'` angefordert (sonst Ausschnitt oder 640x480); unter `MIN_KURZE_KANTE`
+  oder ohne Kamera geht es ueber die Kamera-App (`capture="environment"`), ebenso auf Wunsch.
+  Aufnehmen und Bestaetigen liegen auf Daumenhoehe fest unten; waehrend der Erkennung laeuft im Knopf
+  ein Laufband (reine CSS-Animation, die auch bei blockierter Seite weiterlaeuft).
+- Belege gehen schon nach "Geprueft - zum Stapel" im Hintergrund zum Server (`vorabUpload.js`); beim
+  Senden wird nur nachgeladen, was fehlt. `&diagnose` im Link zeigt nach jeder Aufnahme die Dauer der
+  Schritte - vor jeder Optimierung auf dem Geraet messen.
 - Der Erfassungsplatz zeigt vom Server nur den Fortschritt (`GET /api/wahllokale`: Zaehler je
   Wahllokal, keine Stimmen, keine Belege) im Monitor. Ergebnisse, Stapel, Prueffaelle und Belege
   (`/api/ergebnisse`, `/api/stapel/{id}`, `/api/prueffaelle`, `/api/stimmzettel/{id}/bild`)

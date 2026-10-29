@@ -86,8 +86,16 @@
               <circle cx="12" cy="13" r="3.5" />
             </svg>
             <span id="erfassenKnopfText">Stimmzettel aufnehmen</span>
+            <!-- Laeuft, solange aufgenommen und erkannt wird (data-arbeitet). -->
+            <span class="laufband" aria-hidden="true"></span>
           </button>
           <input id="erfassenEingabe" class="visually-hidden" type="file" accept="image/*" capture="environment" aria-label="Stimmzettel mit der Kamera aufnehmen" />
+          <!-- Live-Kamera am Smartphone (liveKamera.js): kleine Vorschau, nur damit man sieht, dass sie laeuft. -->
+          <figure class="live-kamera" id="liveKamera" hidden>
+            <video id="liveVideo" playsinline muted aria-label="Kamera läuft"></video>
+            <figcaption id="liveAufloesung"></figcaption>
+          </figure>
+          <button class="datei-knopf" id="kameraAppKnopf" type="button" hidden>Stattdessen Kamera-App verwenden</button>
           <button class="datei-knopf" id="dateiKnopf" type="button">Bild aus Dateien wählen</button>
           <input id="dateiEingabe" class="visually-hidden" type="file" accept="image/*" aria-label="Stimmzettel aus Dateien wählen" />
           <p class="status" id="erfassenStatus" hidden></p>
@@ -103,6 +111,8 @@
         <div class="aufnahme-bereich" id="aufnahmeBereich" hidden>
           <canvas class="aufnahme" id="aufnahme" role="img" aria-label="Aufnahme mit den erkannten Ankreuzfeldern"></canvas>
         </div>
+        <!-- Nur mit &diagnose im Link: wie lange jeder Schritt der letzten Aufnahme dauerte. -->
+        <p class="status" id="messung" hidden></p>
       </section>
 
       <!-- Fortschritt des gewaehlten Wahllokals ueber alle Erfassungsplaetze, ohne Stimmen. -->

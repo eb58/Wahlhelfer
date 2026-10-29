@@ -126,6 +126,32 @@ input:not([type='checkbox'], [type='file']), select {
 }
 
 .knopf--gross { min-height: 64px; font-size: 1.1rem; }
+
+/*
+ * Laufband am unteren Rand des Knopfs, solange erkannt wird. Eine reine transform-Animation zeichnet der
+ * Browser auch weiter, waehrend die Erkennung die Seite blockiert - ein Prozentwert koennte das nicht.
+ */
+.laufband { display: none; }
+.knopf[data-arbeitet], .knopf[data-arbeitet]:disabled { position: relative; overflow: hidden; background: var(--gruen); cursor: progress; }
+.knopf[data-arbeitet] .laufband {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: block;
+  height: 5px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 20%);
+}
+.knopf[data-arbeitet] .laufband::after {
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: #fff;
+  animation: laufband 1.1s ease-in-out infinite;
+  content: '';
+}
+@keyframes laufband { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 .knopf:hover:not(:disabled) { background: #173f2a; }
 .knopf:active:not(:disabled) { transform: scale(0.98); }
 .knopf:focus-visible, .datei-knopf:focus-visible, .icon-knopf:focus-visible { outline: 3px solid rgb(31 77 53 / 30%); outline-offset: 3px; }
@@ -167,6 +193,21 @@ input:not([type='checkbox'], [type='file']), select {
     box-shadow: 0 6px 20px rgb(30 43 37 / 25%);
     font-size: 1.1rem;
   }
+  /* Live-Kamera: nur ein kleines Bild rechts ueber dem Knopf - der Zettel liegt ja vor einem. */
+  .live-kamera {
+    position: fixed;
+    z-index: 10;
+    right: 12px;
+    bottom: calc(max(64px, 14vh, env(safe-area-inset-bottom)) + 50px + 64px + 10px);
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    color: #748078;
+    font-size: 0.65rem;
+    text-align: center;
+  }
+  .live-kamera video { width: 60px; height: 80px; object-fit: cover; border-radius: 8px; background: #1e2b25; }
+  #kameraAppKnopf { margin-top: 4px; }
   /* Ohne Wertung bliebe von der Karte nur ein leerer Streifen. */
   #ansichtErfassen:has(#wertungBereich[hidden]) { display: contents; }
   /* Platz unter dem Inhalt, damit der Knopf nichts verdeckt. */
@@ -245,4 +286,5 @@ progress { width: 100%; height: 10px; margin-top: 6px; accent-color: var(--gruen
 
 @media (prefers-reduced-motion: reduce) {
   .knopf { transition: none; }
+  .knopf[data-arbeitet] .laufband::after { width: 100%; animation: none; opacity: 0.6; }
 }
