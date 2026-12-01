@@ -6,9 +6,9 @@ import { findWahllokal, getFortschritt } from '../src/erfassungsplatz/wahllokal.
 
 const readPage = name => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8');
 
-test('Wahllokale ohne Eingang und laufende Erfassung sind unterscheidbar', () => {
+test('Mit der gemeldeten Stimmzettelzahl laeuft die Erfassung, auch ohne Eingang', () => {
   assert.equal(getWahllokalStatus({ zettel: 0, erwartet: null, prueffaelle: 0 }), 'Stimmzettelzahl noch nicht gemeldet');
-  assert.equal(getWahllokalStatus({ zettel: 0, erwartet: 500, prueffaelle: 0 }), 'Noch nicht begonnen');
+  assert.equal(getWahllokalStatus({ zettel: 0, erwartet: 500, prueffaelle: 0 }), 'Erfassung läuft');
   assert.equal(getWahllokalStatus({ zettel: 100, erwartet: 500, prueffaelle: 2 }), 'Erfassung läuft');
 });
 

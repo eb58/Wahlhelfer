@@ -41,7 +41,7 @@ test('Kennzahlen fassen Wahllokale, Fortschritt und letzten Eingang zusammen', (
   assert.equal(kennzahlen.anteil, 0.52);
   assert.equal(kennzahlen.stapel, 2);
   assert.equal(kennzahlen.letzterEingang, '2026-10-14T18:40:00.000Z');
-  assert.deepEqual(kennzahlen.proStatus, { ungemeldet: 0, offen: 1, laufend: 1, pruefen: 1, fertig: 0, fehler: 0 });
+  assert.deepEqual(kennzahlen.proStatus, { ungemeldet: 0, laufend: 2, pruefen: 1, fertig: 0, fehler: 0 });
 });
 
 test('Anteile beziehen sich auf eindeutig erkannte Stimmen, stärkster Vorschlag zuerst', () => {
@@ -62,7 +62,7 @@ test('Fehlende Meldungen bleiben offen und verfälschen den gemeldeten Fortschri
 });
 
 test('Status eines Wahllokals als Art für Farbe und Filter', () => {
-  assert.deepEqual(daten.wahllokale.map(getStatusArt), ['pruefen', 'offen', 'laufend']);
+  assert.deepEqual(daten.wahllokale.map(getStatusArt), ['pruefen', 'laufend', 'laufend']);
 });
 
 test('Wertung eines Zettels mit Beschriftungen statt Kennungen', () => {

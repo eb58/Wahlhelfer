@@ -10,7 +10,6 @@ export const ANSICHTEN = ['dashboard', 'wahllokale', 'ergebnisse', 'prueffaelle'
 /** Reihenfolge wie im Ablauf; `art` waehlt die Farbe in styles.css. */
 export const STATUS = [
   { text: 'Stimmzettelzahl noch nicht gemeldet', art: 'ungemeldet' },
-  { text: 'Noch nicht begonnen', art: 'offen' },
   { text: 'Erfassung läuft', art: 'laufend' },
   { text: 'Erfasst – Prüffälle offen', art: 'pruefen' },
   { text: 'Erfasst', art: 'fertig' },
