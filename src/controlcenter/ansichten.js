@@ -36,7 +36,8 @@ const wertungSpalten = stimmen => stimmen.map(definition => {
 /* --- Dashboard ---------------------------------------------------------- */
 
 const statusVerteilung = (kennzahlen, state) => h('div', { class: 'verteilung' },
-  h('div', { class: 'verteilung__balken', role: 'img', 'aria-label': 'Wahllokale nach Status' },
+  h('h3', {}, `${formatZahl(kennzahlen.wahllokale)} Wahllokale nach Status`),
+  h('div',{ class: 'verteilung__balken', role: 'img', 'aria-label': 'Wahllokale nach Status' },
     STATUS.map(({ art, text }) => kennzahlen.proStatus[art] > 0 && h('span', {
       class: `verteilung__teil status--${art}`, title: `${text}: ${kennzahlen.proStatus[art]}`,
       style: `flex-grow: ${kennzahlen.proStatus[art]}`,
@@ -86,9 +87,11 @@ const wahlkreisUebersicht = (data, state) => {
       metrik('Stapel', formatZahl(kennzahlen.stapel), `letzter ${formatSeit(kennzahlen.letzterEingang)}`),
       metrik('Handlungsbedarf', bedarf.length, bedarf.length ? 'Wahllokale prüfen' : 'keine Auffälligkeiten', bedarf.length ? 'fehler' : 'fertig')),
     h('div', { class: 'raster' },
-      panel('Fortschritt der Erfassung',
+      panel('Erfassung im Wahlkreis',
         h('div', { class: 'gross-fortschritt' }, fortschritt(kennzahlen.zettel, kennzahlen.erwartet),
-          h('span', {}, kennzahlen.erwartet ? `${formatProzent(kennzahlen.anteil)} der gemeldeten Stimmzettel` : 'Noch keine Stimmzettelzahl gemeldet')),
+          h('span', {}, kennzahlen.erwartet
+            ? `${formatZahl(kennzahlen.zettel)} von ${formatZahl(kennzahlen.erwartet)} gemeldeten Stimmzetteln erfasst (${formatProzent(kennzahlen.anteil)})`
+            : 'Noch keine Stimmzettelzahl gemeldet')),
         statusVerteilung(kennzahlen, state)),
       panel('Handlungsbedarf', bedarf.length
         ? h('ul', { class: 'liste' }, bedarf.map(({ lokal, art, grund }) => h('li', {}, h('span', { class: `punkt status--${art}` }), wahllokalLink(lokal), h('span', { class: 'liste__rechts' }, grund))))

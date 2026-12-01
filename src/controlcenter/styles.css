@@ -16,7 +16,7 @@
   --sidebar-schmal: 64px;
   --uebergang: 200ms ease;
   /* Status eines Wahllokals, siehe STATUS in auswertung.js */
-  --status-offen: #a3ada7;
+  --status-ungemeldet: #a3ada7;
   --status-laufend: #3a7ca5;
   --status-pruefen: #c08a1e;
   --status-fertig: #2f7a52;
@@ -343,8 +343,9 @@ input:focus, select:focus, textarea:focus {
   white-space: nowrap;
 }
 
-.status--offen, .badge--offen { --farbe: var(--status-offen); }
-.status--laufend, .badge--laufend { --farbe: var(--status-laufend); }
+.status--ungemeldet, .badge--ungemeldet { --farbe: var(--status-ungemeldet); }
+/* Gemeldet heisst blau; dass die Erfassung laeuft, zeigt der wachsende Fuellstand der Kachel. */
+.status--offen, .badge--offen, .status--laufend, .badge--laufend { --farbe: var(--status-laufend); }
 .status--pruefen, .badge--pruefen { --farbe: var(--status-pruefen); }
 .status--fertig, .badge--fertig { --farbe: var(--status-fertig); }
 .status--fehler, .badge--fehler { --farbe: var(--status-fehler); }
@@ -360,6 +361,7 @@ input:focus, select:focus, textarea:focus {
 .anteil__zahl { color: var(--gedaempft); text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Statusverteilung der Wahllokale */
+.verteilung h3 { margin: 0 0 10px; padding-top: 14px; border-top: 1px solid #edf1ee; font-size: 0.88rem; font-weight: 800; }
 .verteilung__balken { display: flex; height: 14px; overflow: hidden; border-radius: 999px; background: #e3e9e5; }
 .verteilung__teil { flex-basis: 0; background: var(--farbe); }
 .legende { display: grid; gap: 4px; margin: 14px 0 0; padding: 0; list-style: none; }
@@ -502,5 +504,3 @@ input:focus, select:focus, textarea:focus {
 @media (prefers-reduced-motion: reduce) {
   .sidebar, .sidebar__toggle svg, .sidebar__label { transition: none; }
 }
-
-.status--ungemeldet, .badge--ungemeldet { --farbe: var(--status-offen); }
