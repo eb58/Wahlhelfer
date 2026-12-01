@@ -11,8 +11,9 @@ import {
 import { anteilListe, download, fortschritt, h, metrik, panel, statusBadge, stimmZaehler, zellenKnopf } from './bausteine.js';
 import { createTabelle } from './tabellen.js';
 
-const zuWahllokal = nummer => { globalThis.location.hash = `#wahllokal/${encodeURIComponent(nummer)}`; };
-const wahllokalLink = lokal => h('a', { href: `#wahllokal/${encodeURIComponent(lokal.nummer)}` }, `${lokal.nummer} · ${lokal.name}`);
+const wahllokalHref = nummer => `#dashboard/${encodeURIComponent(nummer)}`;
+const zuWahllokal = nummer => { globalThis.location.hash = wahllokalHref(nummer); };
+const wahllokalLink = lokal => h('a', { href: wahllokalHref(lokal.nummer) }, `${lokal.nummer} · ${lokal.name}`);
 const nummerVergleich = (a, b) => String(a).localeCompare(String(b), 'de-DE', { numeric: true });
 const nummerSpalte = { field: 'nummer', headerName: 'Nr.', width: 100, comparator: nummerVergleich, pinned: 'left' };
 const zahlSpalte = (field, headerName) => ({ field, headerName, filter: 'agNumberColumnFilter', width: 120, valueFormatter: ({ value }) => formatZahl(value ?? 0) });
@@ -44,8 +45,9 @@ const statusVerteilung = (kennzahlen, state) => h('div', { class: 'verteilung' }
     h('a', { href: '#wahllokale', onclick: () => { state.statusFilter = art; } },
       h('span', { class: `punkt status--${art}` }), text, h('strong', {}, kennzahlen.proStatus[art]))))));
 
-const kachel = ({ lokal, bezirk }) => h('a', {
-  class: `kachel status--${getStatusArt(lokal)}`, href: `#wahllokal/${encodeURIComponent(lokal.nummer)}`,
+const kachel = gewaehlt => ({ lokal, bezirk }) => h('a', {
+  class: `kachel status--${getStatusArt(lokal)}`, href: wahllokalHref(lokal.nummer),
+  'aria-current': lokal.nummer === gewaehlt ? 'true' : undefined,
   title: `${lokal.nummer} · ${lokal.name}\n${getWahllokalStatus(lokal)} · ${lokal.zettel} / ${lokal.erwartet ?? 'noch nicht gemeldet'}`,
 }, h('span', { class: 'kachel__fuellung', style: `height: ${Math.min(1, lokal.erwartet ? lokal.zettel / lokal.erwartet : 0) * 100}%` }),
 h('span', { class: 'kachel__nummer' }, bezirk));
@@ -54,71 +56,119 @@ const wahlkreisName = ({ wahlkreis }) => wahlkreis?.name ?? 'Sonstige';
 const wahlkreisTitel = ({ wahlkreis }) => wahlkreis && `${wahlkreis.nummer} – ${wahlkreis.name}`;
 
 /** Jedes Wahllokal des Wahlkreises als Kachel, gefuellt nach Fortschritt, geteilt in Urnen- und Briefwahlbezirke. */
-const kachelKarte = gruppe => h('section', { class: 'wahlkreis' },
+const kachelKarte = (gruppe, gewaehlt) => h('section', { class: 'wahlkreis' },
   gruppe.wahlkreis && h('h3', {}, wahlkreisName(gruppe),
     h('small', { title: gruppe.wahlkreis.beschreibung }, gruppe.wahlkreis.beschreibung),
     h('span', {}, `${formatZahl(gruppe.zettel)} / ${formatZahl(gruppe.erwartet)} Zettel`)),
   [['Urne', gruppe.urne], ['Brief', gruppe.brief]].map(([art, lokale]) => lokale.length > 0 && h('div', { class: 'wahlkreis__zeile' },
     gruppe.wahlkreis && h('span', { class: 'wahlkreis__art' }, art),
-    h('div', { class: 'kacheln' }, lokale.map(kachel)))));
+    h('div', { class: 'kacheln' }, lokale.map(kachel(gewaehlt))))));
+const enthaelt = (gruppe, nummer) => [...gruppe.urne, ...gruppe.brief].some(row => row.lokal.nummer === nummer);
 
 const WAHLKREIS_KEY = 'wahlassistent-controlcenter-wahlkreis';
 const loadWahlkreis = () => {
   try { return globalThis.localStorage.getItem(WAHLKREIS_KEY) ?? undefined; } catch { return undefined; }
 };
 
-/** Das Dashboard zeigt immer genau einen Wahlkreis; umgeschaltet wird ueber Badges oben in den Werkzeugen. */
-const dashboard = ({ inhalt, werkzeuge, state, setWahl }) => {
+/** Rechts im Dashboard ohne gewaehltes Wahllokal: der Wahlkreis im Ueberblick. */
+const wahlkreisUebersicht = (data, state) => {
+  const kennzahlen = getKennzahlen(data);
+  const bedarf = getHandlungsbedarf(data.wahllokale);
+  const eingaenge = getEingaenge(data.wahllokale, 8);
+  return [
+    h('div', { class: 'metriken' },
+      metrik('Wahllokale mit Eingang', `${kennzahlen.mitEingang} / ${kennzahlen.wahllokale}`,
+        `${kennzahlen.proStatus.fertig + kennzahlen.proStatus.pruefen} vollständig erfasst`),
+      metrik('Stimmzettel erfasst', formatZahl(kennzahlen.zettel),
+        `${formatZahl(kennzahlen.erwartet)} gemeldet · ${kennzahlen.ungemeldet} Wahllokale ohne Meldung`),
+      metrik('Prüffälle', formatZahl(kennzahlen.prueffaelle),
+        kennzahlen.zettel ? `${formatProzent(kennzahlen.prueffaelle / kennzahlen.zettel)} der Zettel` : 'noch keine Zettel', kennzahlen.prueffaelle ? 'pruefen' : ''),
+      metrik('Stapel', formatZahl(kennzahlen.stapel), `letzter ${formatSeit(kennzahlen.letzterEingang)}`),
+      metrik('Handlungsbedarf', bedarf.length, bedarf.length ? 'Wahllokale prüfen' : 'keine Auffälligkeiten', bedarf.length ? 'fehler' : 'fertig')),
+    h('div', { class: 'raster' },
+      panel('Fortschritt der Erfassung',
+        h('div', { class: 'gross-fortschritt' }, fortschritt(kennzahlen.zettel, kennzahlen.erwartet),
+          h('span', {}, kennzahlen.erwartet ? `${formatProzent(kennzahlen.anteil)} der gemeldeten Stimmzettel` : 'Noch keine Stimmzettelzahl gemeldet')),
+        statusVerteilung(kennzahlen, state)),
+      panel('Handlungsbedarf', bedarf.length
+        ? h('ul', { class: 'liste' }, bedarf.map(({ lokal, art, grund }) => h('li', {}, h('span', { class: `punkt status--${art}` }), wahllokalLink(lokal), h('span', { class: 'liste__rechts' }, grund))))
+        : h('p', { class: 'leer' }, 'Keine Wahllokale über Soll, keine stockende Erfassung.')),
+      ...data.gesamt.stimmen.map(stimme => panel(`${stimme.name} – vorläufig`, stimmZaehler(stimme), anteilListe(stimme, 6))),
+      panel('Letzte Eingänge', eingaenge.length
+        ? h('ul', { class: 'liste' }, eingaenge.map(stapel => h('li', {},
+          wahllokalLink({ nummer: stapel.wahllokal, name: stapel.wahllokalName }),
+          h('span', { class: 'liste__rechts' }, `${stapel.zettel} Zettel · ${formatSeit(stapel.eingang)}`))))
+        : h('p', { class: 'leer' }, 'Noch keine Stapel eingegangen.'))),
+  ];
+};
+
+/**
+ * Das Dashboard zeigt immer genau einen Wahlkreis; umgeschaltet wird ueber Badges oben in den Werkzeugen.
+ * Links steht die Kachelkarte, rechts der Wahlkreis im Ueberblick oder - nach Klick auf eine Kachel
+ * (#dashboard/12519) - das Wahllokal im Detail. Esc fuehrt zurueck zum Wahlkreis.
+ */
+const dashboard = (kontext, route) => {
+  const { inhalt, werkzeuge, state, setWahl, setTitel } = kontext;
   const auswahl = h('div', { class: 'chips wahlkreis-auswahl', role: 'radiogroup', 'aria-label': 'Wahlkreis' });
+  const karte = h('div', { class: 'dashboard__karte' });
+  const rechts = h('div', { class: 'dashboard__inhalt' });
   werkzeuge.append(auswahl);
+  inhalt.append(h('div', { class: 'dashboard' }, karte, rechts));
   state.wahlkreis ??= loadWahlkreis();
+  let { nummer } = route;
+  let detail;
   let letzte;
   const select = wahlkreis => {
     state.wahlkreis = wahlkreis;
     try { globalThis.localStorage.setItem(WAHLKREIS_KEY, wahlkreis); } catch { /* nur Komfort */ }
-    update(letzte);
+    if (nummer) globalThis.location.hash = '#dashboard';
+    else update(letzte);
   };
+  const onKeydown = event => {
+    if (event.key === 'Escape' && nummer && !document.querySelector('dialog[open]')) globalThis.location.hash = '#dashboard';
+  };
+  globalThis.addEventListener('keydown', onKeydown);
   const update = alle => {
     letzte = alle;
     const gruppen = getWahlkreise(alle.wahllokale, state.gebiet);
-    const gruppe = gruppen.find(row => row.id === state.wahlkreis) ?? gruppen[0];
+    const lokal = nummer && alle.wahllokale.find(row => row.nummer === nummer);
+    const gruppe = (lokal && gruppen.find(row => enthaelt(row, nummer))) ?? gruppen.find(row => row.id === state.wahlkreis) ?? gruppen[0];
+    if (gruppe) state.wahlkreis = gruppe.id;
     auswahl.hidden = gruppen.length < 2;
     auswahl.replaceChildren(...gruppen.map(row => h('button', {
       class: 'chip', type: 'button', role: 'radio', 'aria-checked': String(row === gruppe), onclick: () => select(row.id),
-    }, wahlkreisName(row), h('span', { class: 'chip__zahl' }, row.urne.length + row.brief.length))));
+      title: `${row.urne.length} Urnen- und ${row.brief.length} Briefwahlbezirke`,
+    }, wahlkreisName(row), h('span', { class: 'chip__zahl' }, `${row.urne.length + row.brief.length} Lokale`))));
     setWahl(getWahlTitel(alle.wahl, gruppe && wahlkreisTitel(gruppe)));
     const data = gruppe ? filterWahlkreis(alle, gruppe) : alle;
-    const kennzahlen = getKennzahlen(data);
-    const bedarf = getHandlungsbedarf(data.wahllokale);
-    const eingaenge = getEingaenge(data.wahllokale, 8);
-    inhalt.replaceChildren(
-      h('div', { class: 'metriken' },
-        metrik('Wahllokale mit Eingang', `${kennzahlen.mitEingang} / ${kennzahlen.wahllokale}`,
-          `${kennzahlen.proStatus.fertig + kennzahlen.proStatus.pruefen} vollständig erfasst`),
-        metrik('Stimmzettel erfasst', formatZahl(kennzahlen.zettel),
-          `${formatZahl(kennzahlen.erwartet)} gemeldet · ${kennzahlen.ungemeldet} Wahllokale ohne Meldung`),
-        metrik('Prüffälle', formatZahl(kennzahlen.prueffaelle),
-          kennzahlen.zettel ? `${formatProzent(kennzahlen.prueffaelle / kennzahlen.zettel)} der Zettel` : 'noch keine Zettel', kennzahlen.prueffaelle ? 'pruefen' : ''),
-        metrik('Stapel', formatZahl(kennzahlen.stapel), `letzter ${formatSeit(kennzahlen.letzterEingang)}`),
-        metrik('Handlungsbedarf', bedarf.length, bedarf.length ? 'Wahllokale prüfen' : 'keine Auffälligkeiten', bedarf.length ? 'fehler' : 'fertig')),
-      h('div', { class: 'raster' },
-        panel(`Wahllokale auf einen Blick (${data.wahllokale.length})`, data.wahllokale.length
-          ? kachelKarte(gruppe) : h('p', { class: 'leer' }, 'Noch keine Wahllokale registriert – unter Verwaltung anlegen oder importieren.')),
-        panel('Fortschritt der Erfassung',
-          h('div', { class: 'gross-fortschritt' }, fortschritt(kennzahlen.zettel, kennzahlen.erwartet),
-            h('span', {}, kennzahlen.erwartet ? `${formatProzent(kennzahlen.anteil)} der gemeldeten Stimmzettel` : 'Noch keine Stimmzettelzahl gemeldet')),
-          statusVerteilung(kennzahlen, state)),
-        panel('Handlungsbedarf', bedarf.length
-          ? h('ul', { class: 'liste' }, bedarf.map(({ lokal, art, grund }) => h('li', {}, h('span', { class: `punkt status--${art}` }), wahllokalLink(lokal), h('span', { class: 'liste__rechts' }, grund))))
-          : h('p', { class: 'leer' }, 'Keine Wahllokale über Soll, keine stockende Erfassung.')),
-        ...data.gesamt.stimmen.map(stimme => panel(`${stimme.name} – vorläufig`, stimmZaehler(stimme), anteilListe(stimme, 6))),
-        panel('Letzte Eingänge', eingaenge.length
-          ? h('ul', { class: 'liste' }, eingaenge.map(stapel => h('li', {},
-            wahllokalLink({ nummer: stapel.wahllokal, name: stapel.wahllokalName }),
-            h('span', { class: 'liste__rechts' }, `${stapel.zettel} Zettel · ${formatSeit(stapel.eingang)}`))))
-          : h('p', { class: 'leer' }, 'Noch keine Stapel eingegangen.'))));
+    karte.replaceChildren(panel(`Wahllokale auf einen Blick (${data.wahllokale.length})`, data.wahllokale.length
+      ? kachelKarte(gruppe, nummer) : h('p', { class: 'leer' }, 'Noch keine Wahllokale registriert – unter Verwaltung anlegen oder importieren.')));
+    if (!nummer) return rechts.replaceChildren(...wahlkreisUebersicht(data, state));
+    if (!detail) {
+      detail = wahllokalDetail(kontext, nummer);
+      rechts.replaceChildren(detail.element);
+    }
+    detail.update(lokal);
   };
-  return { titel: 'Dashboard', update, destroy: () => setWahl(getWahlName(state.data?.wahl ?? '')) };
+  return {
+    titel: 'Dashboard',
+    update,
+    /** Andere Kachel oder zurueck zum Wahlkreis: ohne Neuaufbau der Seite, die Kachelkarte bleibt stehen. */
+    show: next => {
+      if (next.nummer === nummer) return;
+      detail?.destroy();
+      detail = undefined;
+      nummer = next.nummer;
+      setTitel('Dashboard');
+      if (letzte) update(letzte);
+      if (rechts.getBoundingClientRect().top < 0) rechts.scrollIntoView({ block: 'start' });
+    },
+    destroy: () => {
+      detail?.destroy();
+      globalThis.removeEventListener('keydown', onKeydown);
+      setWahl(getWahlName(state.data?.wahl ?? ''));
+    },
+  };
 };
 
 /* --- Wahllokale --------------------------------------------------------- */
@@ -165,9 +215,9 @@ const wahllokale = ({ inhalt, werkzeuge, state }) => {
   };
 };
 
-/* --- Wahllokal-Detail --------------------------------------------------- */
+/* --- Wahllokal-Detail (rechts im Dashboard) ----------------------------- */
 
-const wahllokal = ({ inhalt, state, showFehler, setTitel, zeigeBeleg }, { nummer }) => {
+const wahllokalDetail = ({ state, showFehler, setTitel, zeigeBeleg }, nummer) => {
   const kopf = h('div');
   const ergebnis = h('div', { class: 'raster' });
   const stapelElement = h('div');
@@ -210,16 +260,16 @@ const wahllokal = ({ inhalt, state, showFehler, setTitel, zeigeBeleg }, { nummer
       { field: 'erfasstVon', headerName: 'Konto', flex: 1, valueFormatter: ({ value }) => value ?? '–' },
     ],
   });
-  inhalt.append(kopf, ergebnis, panel('Eingegangene Stapel', h('p', { class: 'hinweis' }, 'Stapel anklicken, um seine Belege zu sehen.'), stapelElement), stapelDetail);
+  const stapelPanel = panel('Eingegangene Stapel', h('p', { class: 'hinweis' }, 'Stapel anklicken, um seine Belege zu sehen.'), stapelElement);
   return {
-    titel: `Wahllokal ${nummer}`,
-    update: data => {
-      const lokal = data.wahllokale.find(row => row.nummer === nummer);
-      if (!lokal) return kopf.replaceChildren(panel(null, h('p', {}, `Wahllokal ${nummer} ist nicht registriert.`), h('a', { href: '#wahllokale' }, 'Zur Liste der Wahllokale')));
+    element: h('div', {}, kopf, ergebnis, stapelPanel, stapelDetail),
+    update: lokal => {
+      stapelPanel.hidden = !lokal;
+      if (!lokal) return kopf.replaceChildren(panel(null, h('p', {}, `Wahllokal ${nummer} ist nicht registriert.`), h('a', { href: '#dashboard' }, 'Zum Wahlkreis')));
       setTitel(`Wahllokal ${lokal.nummer}`);
       kopf.replaceChildren(
-        h('div', { class: 'detail-kopf' }, h('a', { class: 'zurueck', href: '#wahllokale' }, '← Alle Wahllokale'),
-          h('h2', {}, lokal.name), statusBadge(lokal)),
+        h('div', { class: 'detail-kopf' }, h('h2', {}, `${lokal.nummer} · ${lokal.name}`), statusBadge(lokal),
+          h('a', { class: 'schliessen', href: '#dashboard', title: 'Zurück zum Wahlkreis (Esc)', 'aria-label': 'Zurück zum Wahlkreis' }, '×')),
         h('div', { class: 'metriken' },
           metrik('Erfasst', `${formatZahl(lokal.zettel)} / ${lokal.erwartet === null ? 'noch nicht gemeldet' : formatZahl(lokal.erwartet)}`, lokal.erwartet === null ? undefined : formatProzent(lokal.zettel / lokal.erwartet)),
           metrik('Stapel', lokal.stapel.length, `letzter ${formatSeit(getLetzterEingang(lokal))}`),
@@ -427,4 +477,4 @@ const verwaltung = ({ inhalt, state, refresh }) => {
   return { titel: 'Verwaltung', update: () => pruefen() };
 };
 
-export const ansichten = { dashboard, wahllokale, wahllokal, ergebnisse, prueffaelle, eingaenge, verwaltung };
+export const ansichten = { dashboard, wahllokale, ergebnisse, prueffaelle, eingaenge, verwaltung };

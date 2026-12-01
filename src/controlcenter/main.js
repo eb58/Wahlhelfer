@@ -1,6 +1,6 @@
 /**
  * ControlCenter fuer das Wahlamt: Monitoring der Wahllokale und vorlaeufige Ergebnisse. Nur fuer Admins.
- * Navigation ueber den Hash (#dashboard, #wahllokal/12518 ...), Daten alle 15 Sekunden neu.
+ * Navigation ueber den Hash (#dashboard, #dashboard/12518 ...), Daten alle 15 Sekunden neu.
  */
 import { GEBIET } from '../../configuration.js';
 import { abmelden, api, describeUser, setupAnmeldung } from '../api/serverApi.js';
@@ -12,7 +12,7 @@ import { showBeleg } from './beleg.js';
 const $ = id => document.querySelector(`#${id}`);
 const AKTUALISIERUNG_MS = 15000;
 const SIDEBAR_KEY = 'wahlassistent-controlcenter-sidebar';
-const state = { data: undefined, view: undefined, stapelCache: new Map(), statusFilter: '', stimmeId: undefined, gebiet: undefined, wahlkreis: undefined };
+const state = { data: undefined, view: undefined, ansicht: undefined, stapelCache: new Map(), statusFilter: '', stimmeId: undefined, gebiet: undefined, wahlkreis: undefined };
 
 const showFehler = error => {
   $('fehler').textContent = error.message;
@@ -78,15 +78,17 @@ $('aktualisieren').addEventListener('click', refresh);
 
 const navigate = () => {
   const route = parseRoute(globalThis.location.hash);
+  // Innerhalb derselben Ansicht (Dashboard: andere Kachel) baut die Ansicht selbst um, ohne Neuaufbau.
+  if (route.ansicht === state.ansicht && state.view?.show) return state.view.show(route);
+  state.ansicht = route.ansicht;
   state.view?.destroy?.();
   $('werkzeuge').replaceChildren();
   $('inhalt').replaceChildren();
   state.view = ansichten[route.ansicht]({ inhalt: $('inhalt'), werkzeuge: $('werkzeuge'), state, refresh, showFehler, setTitel, setWahl, zeigeBeleg }, route);
   setTitel(state.view.titel);
   $('werkzeuge').hidden = !$('werkzeuge').childElementCount;
-  const aktiv = route.ansicht === 'wahllokal' ? 'wahllokale' : route.ansicht;
   document.querySelectorAll('[data-ansicht]').forEach(link => {
-    if (link.dataset.ansicht === aktiv) link.setAttribute('aria-current', 'page');
+    if (link.dataset.ansicht === route.ansicht) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
   setMenue(false);

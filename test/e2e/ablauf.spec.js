@@ -124,7 +124,9 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
     await expect(zeile).toContainText('Erfasst');
     await expect(zeile).not.toContainText('Prüffälle offen');
     await zeile.click();
-    await expect(admin).toHaveURL(new RegExp(`#wahllokal/${WAHLLOKAL}$`));
+    // Das Wahllokal steht rechts im Dashboard, links bleibt die Kachelkarte mit der gewaehlten Kachel.
+    await expect(admin).toHaveURL(new RegExp(`#dashboard/${WAHLLOKAL}$`));
+    await expect(admin.locator('.kachel[aria-current="true"]')).toHaveAttribute('href', `#dashboard/${WAHLLOKAL}`);
     await expect(admin.locator('.metriken')).toContainText('2 / 2');
     await zeilen(admin).first().click();
     await expect(zeilen(admin)).toHaveCount(3); // der Stapel und seine zwei Belege
@@ -133,6 +135,9 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
     await expect(beleg).toBeVisible();
     await expect.poll(() => beleg.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
     await admin.locator('dialog.beleg-dialog').first().getByRole('button', { name: 'Beleg schließen' }).click();
+    await admin.keyboard.press('Escape');
+    await expect(admin).toHaveURL(/#dashboard$/);
+    await expect(admin.locator('.metriken')).toContainText('2 gemeldet');
   });
 
   await test.step('Ergebnisse, Prüffälle und Eingänge', async () => {

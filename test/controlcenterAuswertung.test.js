@@ -24,7 +24,10 @@ const daten = {
 
 test('Route aus dem Hash: Ansicht, Wahllokal-Detail, sonst Dashboard', () => {
   assert.deepEqual(parseRoute('#wahllokale'), { ansicht: 'wahllokale' });
-  assert.deepEqual(parseRoute('#wahllokal/518%2Fa'), { ansicht: 'wahllokal', nummer: '518/a' });
+  assert.deepEqual(parseRoute('#dashboard/518%2Fa'), { ansicht: 'dashboard', nummer: '518/a' });
+  assert.deepEqual(parseRoute('#dashboard/'), { ansicht: 'dashboard' });
+  // Fruehere Links auf die eigene Detailseite fuehren ins Dashboard.
+  assert.deepEqual(parseRoute('#wahllokal/12518'), { ansicht: 'dashboard', nummer: '12518' });
   assert.deepEqual(parseRoute('#wahllokal/'), { ansicht: 'dashboard' });
   assert.deepEqual(parseRoute(''), { ansicht: 'dashboard' });
   assert.deepEqual(parseRoute('#unsinn'), { ansicht: 'dashboard' });

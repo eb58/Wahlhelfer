@@ -21,10 +21,14 @@ export const getStatusArt = lokal => STATUS.find(status => status.text === getWa
 /** Nach so langer Pause ohne neuen Stapel gilt eine laufende Erfassung als ins Stocken geraten. */
 export const STOCKT_NACH_MS = 30 * 60 * 1000;
 
-/** '#wahllokal/12518' -> { ansicht: 'wahllokal', nummer: '12518' }; Unbekanntes fuehrt zum Dashboard. */
+/**
+ * '#dashboard/12518' -> { ansicht: 'dashboard', nummer: '12518' }: das Wahllokal im Dashboard. '#wahllokal/12518'
+ * war der Link auf die fruehere eigene Detailseite und fuehrt ebenfalls dorthin. Unbekanntes fuehrt zum Dashboard.
+ */
 export const parseRoute = hash => {
   const [ansicht, ...rest] = hash.replace(/^#\/?/, '').split('/');
-  if (ansicht === 'wahllokal' && rest.join('/')) return { ansicht, nummer: decodeURIComponent(rest.join('/')) };
+  const nummer = rest.join('/');
+  if (['dashboard', 'wahllokal'].includes(ansicht) && nummer) return { ansicht: 'dashboard', nummer: decodeURIComponent(nummer) };
   return { ansicht: ANSICHTEN.includes(ansicht) ? ansicht : 'dashboard' };
 };
 

@@ -137,7 +137,10 @@ Siehe `docs/Konzeptstudie_Digitaler_Wahlassistent.md`, der implementierte Erkenn
   Menuepunkt eine Ansicht mit `update(data)`/`destroy()`), `bausteine.js` (DOM-Helfer `h()`, Kacheln,
   Balken), `tabellen.js` (AG Grid: Theme, deutsche Texte), `auswertung.js` (reine Logik, getestet in
   `test/controlcenterAuswertung.test.js`). Tabellen immer mit AG Grid und `getRowId`, damit Sortierung
-  und Filter die Aktualisierung ueberstehen. Ausgelegt auf 100-150 Wahllokale: `/api/ergebnisse`
+  und Filter die Aktualisierung ueberstehen. Das Dashboard zeigt links die Kachelkarte des Wahlkreises, rechts
+  dessen Ueberblick oder - nach Klick auf eine Kachel (`#dashboard/12518`, Esc zurueck) - das Wahllokal im
+  Detail; eine eigene Detailseite gibt es nicht mehr, alte `#wahllokal/...`-Links fuehren dorthin. Ausgelegt
+  auf breite Bildschirme. Ausgelegt auf 100-150 Wahllokale: `/api/ergebnisse`
   liefert keine Einzelbelege, die kommen je Stapel bzw. als Prueffall-Liste erst bei Bedarf.
 
 ## Veroeffentlichung
