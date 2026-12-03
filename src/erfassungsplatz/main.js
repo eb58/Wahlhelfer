@@ -237,7 +237,8 @@ const capture = async (file, { beleg = false, schritte = [] } = {}) => {
     if (imageData) showAufnahme(imageData);
     showError(status, error);
   } finally {
-    zeigeMessung(schritte);
+    const speicher = globalThis.performance.memory?.usedJSHeapSize;
+    zeigeMessung(speicher ? [...schritte, ['Speicher', `${Math.round(speicher / 1e6)} MB`]] : schritte);
     state.busy = false;
     zeigeArbeit(false);
     renderStapel();

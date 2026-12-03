@@ -28,6 +28,15 @@ const createCanvas = (width, height) =>
     : Object.assign(document.createElement('canvas'), { width, height });
 
 /**
+ * Gibt den Speicher einer Zeichenflaeche sofort frei. Sonst haelt jede Aufnahme rund 14 MB, bis der
+ * Browser irgendwann aufraeumt - am Smartphone wurde die Seite so von Zettel zu Zettel langsamer.
+ */
+const release = canvas => {
+  canvas.width = 0;
+  canvas.height = 0;
+};
+
+/**
  * Zeichnet Datei, Blob oder ImageData in Belegsgroesse (`belegSize`), auf Wunsch um `rotation`
  * Vierteldrehungen im Uhrzeigersinn gedreht.
  */
@@ -57,8 +66,12 @@ const drawScaled = async (source, rotation = 0) => {
  * @returns {Promise<{width:number,height:number,data:Uint8ClampedArray}>}
  */
 export const toImageData = async file => {
-  const { context, width, height } = await drawScaled(file);
-  return context.getImageData(0, 0, width, height);
+  const { canvas, context, width, height } = await drawScaled(file);
+  try {
+    return context.getImageData(0, 0, width, height);
+  } finally {
+    release(canvas);
+  }
 };
 
 /**
@@ -70,6 +83,10 @@ export const toImageData = async file => {
  */
 export const toBeleg = async (source, rotation = 0) => {
   const { canvas } = await drawScaled(source, rotation);
-  return canvas.convertToBlob?.({ type: 'image/jpeg', quality: BELEG_QUALITY })
-    ?? new Promise(done => canvas.toBlob(done, 'image/jpeg', BELEG_QUALITY));
+  try {
+    return await (canvas.convertToBlob?.({ type: 'image/jpeg', quality: BELEG_QUALITY })
+      ?? new Promise(done => canvas.toBlob(done, 'image/jpeg', BELEG_QUALITY)));
+  } finally {
+    release(canvas);
+  }
 };
