@@ -122,7 +122,9 @@ Siehe `docs/Konzeptstudie_Digitaler_Wahlassistent.md`, der implementierte Erkenn
   naechste Videobild auf und liefert es gleich als Beleg (`toBeleg(video)`). Bewusst kein
   `ImageCapture.takePhoto()` (hing am 15.10. nach 4-5 Aufnahmen); kommt binnen 3 s kein neues Videobild,
   Fehler und Neustart - nie das vorige Bild, sonst zaehlte ein Zettel doppelt. Die Aufloesung wird beim
-  Oeffnen mit `resizeMode: 'none'` angefordert (sonst Ausschnitt oder 640x480); unter `MIN_KURZE_KANTE`
+  Oeffnen mit `resizeMode: 'none'` angefordert (sonst Ausschnitt oder 640x480), zuerst sparsam
+  2560x1920 (mit 12 Megapixeln wurde das Handy nach einigen Stapeln warm und langsam); hat das Handy dafuer
+  keinen Modus mit kurzer Kante >= `MAX_WIDTH`, wird mit hoechster Aufloesung neu geoeffnet; unter `MIN_KURZE_KANTE`
   oder ohne Kamera geht es ueber die Kamera-App (`capture="environment"`), ebenso auf Wunsch; "Zurück zur
   Live-Kamera" schaltet zurueck bzw. versucht nach einem Fehlstart einen neuen Start.
   Aufnehmen und Bestaetigen liegen fest ganz unten, die Vorschau nimmt den Platz darueber; waehrend der Erkennung laeuft im Knopf
