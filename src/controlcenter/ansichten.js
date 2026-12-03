@@ -13,7 +13,7 @@ import { createTabelle } from './tabellen.js';
 
 const wahllokalHref = nummer => `#dashboard/${encodeURIComponent(nummer)}`;
 const zuWahllokal = nummer => { globalThis.location.hash = wahllokalHref(nummer); };
-const wahllokalLink = lokal => h('a', { href: wahllokalHref(lokal.nummer) }, `${lokal.nummer} · ${lokal.name}`);
+const wahllokalLink = lokal => h('a', { href: wahllokalHref(lokal.nummer), title: `${lokal.nummer} · ${lokal.name}` }, `${lokal.nummer} · ${lokal.name}`);
 const nummerVergleich = (a, b) => String(a).localeCompare(String(b), 'de-DE', { numeric: true });
 const nummerSpalte = { field: 'nummer', headerName: 'Nr.', width: 100, comparator: nummerVergleich, pinned: 'left' };
 const zahlSpalte = (field, headerName) => ({ field, headerName, filter: 'agNumberColumnFilter', width: 120, valueFormatter: ({ value }) => formatZahl(value ?? 0) });
@@ -91,7 +91,7 @@ const loadWahlkreis = () => {
 const wahlkreisUebersicht = (data, state, titel) => {
   const kennzahlen = getKennzahlen(data);
   const bedarf = getHandlungsbedarf(data.wahllokale);
-  const eingaenge = getEingaenge(data.wahllokale, 8);
+  const eingaenge = getEingaenge(data.wahllokale, 6);
   return [
     h('div', { class: 'metriken' },
       metrik('Wahllokale mit Eingang', `${kennzahlen.mitEingang} / ${kennzahlen.wahllokale}`,
@@ -282,16 +282,18 @@ const wahllokalDetail = ({ state, showFehler, setTitel, zeigeBeleg }, nummer) =>
     domLayout: 'autoHeight', rowClass: 'klickbar', getRowId: ({ data }) => data.id,
     onRowClicked: ({ data }) => zeigeStapel(data.id),
     columnDefs: [
-      { field: 'eingang', headerName: 'Eingang', minWidth: 180, sort: 'desc', valueFormatter: ({ value }) => formatZeitpunkt(value) },
-      { field: 'id', headerName: 'Stapel', minWidth: 120, valueFormatter: kurzeKennung },
-      { field: 'zettel', headerName: 'Zettel / Soll', valueFormatter: ({ data }) => `${data.zettel} / ${data.soll}` },
-      zahlSpalte('prueffaelle', 'Prüffälle'),
-      { field: 'erfasstVon', headerName: 'Konto', flex: 1, valueFormatter: ({ value }) => value ?? '–' },
+      // Schmal genug fuer die halbe Breite neben den Stimmen.
+      { field: 'eingang', headerName: 'Eingang', width: 155, sort: 'desc', valueFormatter: ({ value }) => formatZeitpunkt(value) },
+      { field: 'id', headerName: 'Stapel', width: 110, valueFormatter: kurzeKennung },
+      { field: 'zettel', headerName: 'Zettel / Soll', width: 135, valueFormatter: ({ data }) => `${data.zettel} / ${data.soll}` },
+      { ...zahlSpalte('prueffaelle', 'Prüffälle'), width: 105 },
+      { field: 'erfasstVon', headerName: 'Konto', flex: 1, minWidth: 100, valueFormatter: ({ value }) => value ?? '–' },
     ],
   });
   const stapelPanel = panel('Eingegangene Stapel', h('p', { class: 'hinweis' }, 'Stapel anklicken, um seine Belege zu sehen.'), stapelElement);
   return {
-    element: h('div', {}, kopf, ergebnis, stapelPanel, stapelDetail),
+    // Stimmen und Stapel nebeneinander (raster), darunter der gewaehlte Stapel.
+    element: h('div', {}, kopf, ergebnis, stapelDetail),
     update: lokal => {
       stapelPanel.hidden = !lokal;
       if (!lokal) return kopf.replaceChildren(panel(null, h('p', {}, `Wahllokal ${nummer} ist nicht registriert.`), h('a', { href: '#dashboard' }, 'Zum Wahlkreis')));
@@ -305,7 +307,7 @@ const wahllokalDetail = ({ state, showFehler, setTitel, zeigeBeleg }, nummer) =>
           metrik('Prüffälle', formatZahl(lokal.prueffaelle), undefined, lokal.prueffaelle ? 'pruefen' : ''),
           metrik('Fehlend', lokal.erwartet === null ? '–' : formatZahl(Math.max(0, (lokal.erwartet ?? 0) - lokal.zettel)), lokal.erwartet !== null && lokal.zettel > lokal.erwartet ? `${lokal.zettel - lokal.erwartet} über Soll` : undefined, lokal.zettel > lokal.erwartet ? 'fehler' : '')),
         h('div', { class: 'gross-fortschritt' }, fortschritt(lokal.zettel, lokal.erwartet)));
-      ergebnis.replaceChildren(...lokal.stimmen.map(stimme => panel(`${stimme.name} – vorläufig`, stimmZaehler(stimme), anteilListe(stimme))));
+      ergebnis.replaceChildren(...lokal.stimmen.map(stimme => panel(`${stimme.name} – vorläufig`, stimmZaehler(stimme), anteilListe(stimme))), stapelPanel);
       stapelTabelle.setGridOption('rowData', lokal.stapel);
     },
     destroy: () => { stapelTabelle.destroy(); belegTabelle?.destroy(); },

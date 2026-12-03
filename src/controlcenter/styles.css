@@ -401,7 +401,7 @@ input:focus, select:focus, textarea:focus {
 .kachel[aria-current='true'] { outline: 3px solid var(--akzent-dunkel); outline-offset: 1px; z-index: 1; }
 
 /* Dashboard: links die Kachelkarte (bleibt stehen), rechts Wahlkreis-Ueberblick oder Wahllokal */
-.dashboard { display: grid; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); align-items: start; gap: 18px; }
+.dashboard { display: grid; grid-template-columns: minmax(260px, 305px) minmax(0, 1fr); align-items: start; gap: 18px; }
 /* Unterhalb der klebenden Kopfzeile (60 px) stehen bleiben, nicht unter ihr. */
 .dashboard__karte { position: sticky; top: 76px; }
 .dashboard__inhalt { min-width: 0; }
@@ -412,7 +412,7 @@ input:focus, select:focus, textarea:focus {
 .dashboard__inhalt .metrik { padding: 14px 12px 14px 18px; }
 .dashboard__inhalt .metrik__wert { font-size: 1.7rem; white-space: nowrap; }
 /* Lange Listen (Handlungsbedarf bei vielen Wahllokalen) scrollen, statt den Block meterlang zu ziehen. */
-.liste--scroll { max-height: 28rem; padding-right: 6px; overflow-y: auto; }
+.liste--scroll { max-height: 19rem; padding-right: 6px; overflow-y: auto; }
 .wahllokal-detail:not(:empty) { padding-top: 18px; border-top: 2px solid var(--akzent-dunkel); scroll-margin-top: 12px; }
 @media (max-width: 1100px) {
   .dashboard { grid-template-columns: minmax(0, 1fr); }
@@ -455,11 +455,12 @@ input:focus, select:focus, textarea:focus {
 .kachel__nummer { position: relative; overflow: hidden; max-width: 100%; padding: 0 2px; text-overflow: ellipsis; white-space: nowrap; }
 
 .liste { display: grid; margin: 0; padding: 0; list-style: none; }
-.liste li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #edf1ee; font-size: 0.88rem; }
+.liste li { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #edf1ee; font-size: 0.88rem; }
 .liste li:last-child { border-bottom: 0; }
-.liste a { color: var(--akzent-dunkel); font-weight: 600; text-decoration: none; }
+/* Namen einzeilig (ganz im Tooltip): zweizeilige Eintraege machten die Panels unnoetig hoch. */
+.liste a { overflow: hidden; min-width: 0; color: var(--akzent-dunkel); font-weight: 600; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .liste a:hover { text-decoration: underline; }
-.liste__rechts { margin-left: auto; color: var(--gedaempft); text-align: right; white-space: nowrap; }
+.liste__rechts { flex-shrink: 0; margin-left: auto; color: var(--gedaempft); text-align: right; white-space: nowrap; }
 
 .chips, .segmente { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip, .segment {

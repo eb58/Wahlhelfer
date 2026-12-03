@@ -6,8 +6,11 @@ import { execFileSync, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const compose = ['compose', '-f', fileURLToPath(new URL('compose.yaml', import.meta.url))];
-const docker = args => execFileSync('docker', [...compose, ...args], { cwd: root, stdio: 'inherit' });
+// Aus dem Ordner der Compose-Datei und mit relativem Pfad: Compose baut ueber "bake", und bake loest den
+// Build-Kontext (`../..`) sonst vom aktuellen Ordner aus auf bzw. scheitert am absoluten Pfad
+// ("failed to execute bake").
+const compose = ['compose', '-f', 'compose.yaml'];
+const docker = args => execFileSync('docker', [...compose, ...args], { cwd: fileURLToPath(new URL('.', import.meta.url)), stdio: 'inherit' });
 
 export const STARTPASSWORT = 'Startpasswort-e2e';
 export const PASSWORT = 'Neues-Passwort-e2e';
