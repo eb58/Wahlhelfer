@@ -268,15 +268,6 @@ input:focus, select:focus, textarea:focus {
 
 .menue-knopf svg { width: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 
-.vorlaeufig {
-  margin: 0;
-  padding: 7px 24px;
-  border-bottom: 1px solid #ecdcb4;
-  background: #fbf4e2;
-  color: #7a5b16;
-  font-size: 0.8rem;
-}
-
 .main > .status.fehler { margin: 16px 24px 0; padding: 10px 14px; border-radius: 10px; background: #fbe9e5; }
 
 .werkzeuge { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 24px 0; }
@@ -450,8 +441,9 @@ input:focus, select:focus, textarea:focus {
   text-align: left;
 }
 .wahlkreis-liste button:hover { background: var(--akzent-hell); }
-.wahlkreis-liste__kopf { display: flex; gap: 10px; }
-.wahlkreis-liste__kopf span { margin-left: auto; color: var(--gedaempft); font-variant-numeric: tabular-nums; }
+/* Name oben, Stand linksbuendig darunter - fuer beides nebeneinander ist die schmale Spalte zu eng. */
+.wahlkreis-liste__kopf { display: grid; gap: 2px; }
+.wahlkreis-liste__kopf span { color: var(--gedaempft); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
 .kachel__nummer { position: relative; overflow: hidden; max-width: 100%; padding: 0 2px; text-overflow: ellipsis; white-space: nowrap; }
 
 .liste { display: grid; margin: 0; padding: 0; list-style: none; }
@@ -483,7 +475,14 @@ input:focus, select:focus, textarea:focus {
 .chip[aria-pressed='true'], .chip[aria-checked='true'], .segment[aria-pressed='true'] { border-color: var(--akzent-dunkel); background: var(--akzent-dunkel); color: #fff; }
 .chip[aria-pressed='true'] .chip__zahl, .chip[aria-checked='true'] .chip__zahl { color: #cfe3d6; }
 
-.detail-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 16px; }
+.detail-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 10px; }
+.detail-zahlen { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 0 0 0 auto; color: var(--gedaempft); font-size: 0.9rem; }
+.detail-zahl strong { color: var(--text); font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.detail-zahl--pruefen strong { color: var(--status-pruefen); }
+.detail-zahl--fehler strong { color: var(--status-fehler); }
+.detail-fortschritt { margin-bottom: 16px; }
+.detail-fortschritt .fortschritt { display: block; height: 10px; }
+.stapel-tabelle { height: 17rem; }
 .detail-kopf h2 { min-width: 0; font-size: 1.35rem; }
 /* Das Schliessen-Kreuz bleibt rechts in der Zeile, auch wenn Name und Status umbrechen. */
 .detail-kopf { flex-wrap: nowrap; }
@@ -530,7 +529,7 @@ input:focus, select:focus, textarea:focus {
   .menue-knopf { display: grid; }
   .kopf { padding: 8px 16px; }
   .kopf__stand { display: none; }
-  .vorlaeufig, .werkzeuge, .inhalt { padding-right: 16px; padding-left: 16px; }
+  .werkzeuge, .inhalt { padding-right: 16px; padding-left: 16px; }
   .anteil { grid-template-columns: minmax(0, 1fr) 4.2rem 4rem; }
   .anteil__balken { grid-column: 1 / -1; grid-row: 2; }
 }

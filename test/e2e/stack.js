@@ -6,11 +6,8 @@ import { execFileSync, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-// Aus dem Ordner der Compose-Datei und mit relativem Pfad: Compose baut ueber "bake", und bake loest den
-// Build-Kontext (`../..`) sonst vom aktuellen Ordner aus auf bzw. scheitert am absoluten Pfad
-// ("failed to execute bake").
-const compose = ['compose', '-f', 'compose.yaml'];
-const docker = args => execFileSync('docker', [...compose, ...args], { cwd: fileURLToPath(new URL('.', import.meta.url)), stdio: 'inherit' });
+const compose = ['compose', '-f', fileURLToPath(new URL('compose.yaml', import.meta.url))];
+const docker = args => execFileSync('docker', [...compose, ...args], { cwd: root, stdio: 'inherit' });
 
 export const STARTPASSWORT = 'Startpasswort-e2e';
 export const PASSWORT = 'Neues-Passwort-e2e';
@@ -22,7 +19,10 @@ const createUser = (...args) => docker(['exec', '-T', 'wahlassistent', 'php', '/
 export const setup = () => {
   execSync('npm run build', { cwd: root, stdio: 'inherit' });
   docker(['down', '-v']);
-  docker(['up', '-d', '--build', '--wait']);
+  // Das Image baut ein schlichtes docker build: Compose baut ueber "bake", und bake verweigerte den
+  // Build-Kontext ausserhalb seines Arbeitsordners ("failed to execute bake").
+  execFileSync('docker', ['build', '-q', '-t', 'wahlassistent-server', root], { stdio: 'inherit' });
+  docker(['up', '-d', '--wait']);
 };
 
 /** Ein Wahlvorstand braucht ein registriertes Wahllokal - wie beim Hoster erst danach anlegen. */

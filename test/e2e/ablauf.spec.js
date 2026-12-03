@@ -140,7 +140,7 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
     await expect(admin).toHaveURL(new RegExp(`#dashboard/${WAHLLOKAL}$`));
     await expect(admin.locator('.kachel[aria-current="true"]')).toHaveAttribute('href', `#dashboard/${WAHLLOKAL}`);
     await expect(admin.locator('.dashboard__inhalt > div:first-child .metriken')).toContainText('2 gemeldet');
-    await expect(admin.locator('.wahllokal-detail .metriken')).toContainText('2 / 2');
+    await expect(admin.locator('.wahllokal-detail .detail-zahlen')).toContainText('2 / 2');
     await zeilen(admin).first().click();
     await expect(zeilen(admin)).toHaveCount(3); // der Stapel und seine zwei Belege
     await admin.getByRole('button', { name: 'Beleg', exact: true }).first().click();

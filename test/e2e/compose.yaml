@@ -18,8 +18,9 @@ services:
       timeout: 3s
       retries: 40
   wahlassistent:
-    build: ../..
+    # Gebaut von stack.js (docker build), nicht von Compose.
     image: wahlassistent-server
+    pull_policy: never
     ports:
       - '127.0.0.1:3100:80'
     environment:
