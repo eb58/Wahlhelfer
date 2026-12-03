@@ -1,6 +1,6 @@
 /** Perspektivisch normalisierte kleine Ausschnitte rund um die erwarteten Ankreuzringe. */
-import { perspectivePoint } from './frame.js';
-import { darknessAt, ringDarkness } from './image.js';
+import { perspectiveMapping, perspectivePoint } from './frame.js';
+import { darknessAt, kreisPunkte, ringDarkness } from './image.js';
 import { regressLine, regressPlane } from './leastSquares.js';
 
 const regressTransformation = treffer => {
@@ -69,13 +69,10 @@ const interpolatedDarkness = (map, x, y) => {
 };
 
 const perspectiveRingDarkness = (map, perspectiveFrame, kalibrierungsFrame, point, radius, samples = 48) => {
+  const project = perspectiveMapping(perspectiveFrame, kalibrierungsFrame), { cos, sin } = kreisPunkte(samples);
   let sum = 0;
   for (let i = 0; i < samples; i++) {
-    const angle = 2 * Math.PI * i / samples;
-    const source = perspectivePoint(perspectiveFrame, kalibrierungsFrame, {
-      x: point.x + radius * Math.cos(angle),
-      y: point.y + radius * Math.sin(angle),
-    });
+    const source = project({ x: point.x + radius * cos[i], y: point.y + radius * sin[i] });
     sum += interpolatedDarkness(map, source.x, source.y);
   }
   return sum / samples;
@@ -134,10 +131,10 @@ export const findRoughRingShift = (map, perspectiveFrame, kalibrierungsFrame, po
 const normalizeCrop = (map, perspectiveFrame, kalibrierungsFrame, point, radius, search) => {
   // Mindestens 1,5 Radien: so viel braucht der Papierkranz von measureFuellgrad (bis 1,4 Radien).
   const margin = Math.max(radius + search, Math.ceil(radius * 1.5)) + 2, width = margin * 2 + 1, height = width;
-  const values = new Float32Array(width * height);
+  const values = new Float32Array(width * height), project = perspectiveMapping(perspectiveFrame, kalibrierungsFrame);
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
-      const source = perspectivePoint(perspectiveFrame, kalibrierungsFrame, {
+      const source = project({
         x: point.x + x - margin,
         y: point.y + y - margin,
       });

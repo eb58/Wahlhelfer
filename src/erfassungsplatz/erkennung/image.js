@@ -22,13 +22,26 @@ export const darknessAt = ({ width, height, values }, x, y) => {
   return px < 0 || py < 0 || px >= width || py >= height ? 0 : values[py * width + px];
 };
 
+const kreise = new Map();
+/** Cosinus und Sinus der Abtastwinkel auf dem Kreis, je Anzahl nur einmal berechnet. */
+export const kreisPunkte = samples => {
+  if (!kreise.has(samples)) {
+    const cos = new Float64Array(samples), sin = new Float64Array(samples);
+    for (let i = 0; i < samples; i++) {
+      const angle = (2 * Math.PI * i) / samples;
+      cos[i] = Math.cos(angle);
+      sin[i] = Math.sin(angle);
+    }
+    kreise.set(samples, { cos, sin });
+  }
+  return kreise.get(samples);
+};
+
 /** Mittlere Darkness auf dem Kreisumfang. */
 export const ringDarkness = (map, cx, cy, r, samples = 48) => {
+  const { cos, sin } = kreisPunkte(samples);
   let sum = 0;
-  for (let i = 0; i < samples; i++) {
-    const angle = (2 * Math.PI * i) / samples;
-    sum += darknessAt(map, cx + r * Math.cos(angle), cy + r * Math.sin(angle));
-  }
+  for (let i = 0; i < samples; i++) sum += darknessAt(map, cx + r * cos[i], cy + r * sin[i]);
   return sum / samples;
 };
 

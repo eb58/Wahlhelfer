@@ -181,8 +181,11 @@ export const findPerspectiveFrame = (map, paper) => {
   };
 };
 
-/** Projiziert einen Punkt aus dem Kalibrierungsrahmen in den perspektivischen Fotorahmen. */
-export const perspectivePoint = ({ corners }, kalibrierungsFrame, { x, y }) => {
+/**
+ * Projektion aus dem Kalibrierungsrahmen in den perspektivischen Fotorahmen als Funktion: die
+ * Koeffizienten werden einmal berechnet - die Ringsuche projiziert Hunderttausende Punkte je Aufnahme.
+ */
+export const perspectiveMapping = ({ corners }, kalibrierungsFrame) => {
   const { topLeft, topRight, bottomLeft, bottomRight } = corners;
   const dx1 = topRight.x - bottomRight.x, dx2 = bottomLeft.x - bottomRight.x;
   const dx3 = topLeft.x - topRight.x + bottomRight.x - bottomLeft.x;
@@ -195,11 +198,17 @@ export const perspectivePoint = ({ corners }, kalibrierungsFrame, { x, y }) => {
   const b = bottomLeft.x - topLeft.x + h * bottomLeft.x;
   const d = topRight.y - topLeft.y + g * topRight.y;
   const e = bottomLeft.y - topLeft.y + h * bottomLeft.y;
-  const u = (x - kalibrierungsFrame.left) / (kalibrierungsFrame.right - kalibrierungsFrame.left);
-  const v = (y - kalibrierungsFrame.top) / (kalibrierungsFrame.bottom - kalibrierungsFrame.top);
-  const z = g * u + h * v + 1;
-  return { x: (a * u + b * v + topLeft.x) / z, y: (d * u + e * v + topLeft.y) / z };
+  return ({ x, y }) => {
+    const u = (x - kalibrierungsFrame.left) / (kalibrierungsFrame.right - kalibrierungsFrame.left);
+    const v = (y - kalibrierungsFrame.top) / (kalibrierungsFrame.bottom - kalibrierungsFrame.top);
+    const z = g * u + h * v + 1;
+    return { x: (a * u + b * v + topLeft.x) / z, y: (d * u + e * v + topLeft.y) / z };
+  };
 };
+
+/** Projiziert einen Punkt aus dem Kalibrierungsrahmen in den perspektivischen Fotorahmen. */
+export const perspectivePoint = (perspectiveFrame, kalibrierungsFrame, point) =>
+  perspectiveMapping(perspectiveFrame, kalibrierungsFrame)(point);
 
 export const toRelative = (frame, { x, y }) => ({
   x: (x - frame.left) / (frame.right - frame.left),
