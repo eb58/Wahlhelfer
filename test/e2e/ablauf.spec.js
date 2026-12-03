@@ -61,6 +61,11 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
     await admin.locator('form.formular [name=name]').fill('E2E-Wahllokal');
     await admin.getByRole('button', { name: 'Wahllokal registrieren' }).click();
     await expect(admin.getByText(`Wahllokal ${WAHLLOKAL} registriert.`)).toBeVisible();
+    // Ein zweites in einem anderen Wahlkreis (Reinickendorf 6), damit das Dashboard ein Gesamt hat.
+    await admin.locator('form.formular [name=nummer]').fill('12601');
+    await admin.locator('form.formular [name=name]').fill('E2E-Zweitlokal');
+    await admin.getByRole('button', { name: 'Wahllokal registrieren' }).click();
+    await expect(admin.getByText('Wahllokal 12601 registriert.')).toBeVisible();
     createWahlvorstand();
   });
 
@@ -110,9 +115,16 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
   await test.step('Dashboard zeigt den Eingang', async () => {
     await admin.goto('controlcenter/#dashboard');
     await admin.reload();
+    // Ohne Auswahl zeigt es alle Wahlkreise zusammen, links die Liste der Wahlkreise.
+    await expect(admin.getByRole('radio', { name: 'Gesamt' })).toBeChecked();
+    await expect(admin.locator('.metriken')).toContainText('1 / 2');
+    await expect(admin.locator('.wahlkreis-liste li')).toHaveCount(2);
+    await expect(admin.locator('#wahl')).not.toContainText('Wahlkreis');
+    // Das Gebiet ordnet 12518 dem Wahlkreis Reinickendorf 5 zu.
+    await admin.locator('.wahlkreis-liste').getByRole('button', { name: /Reinickendorf 5/ }).click();
+    await expect(admin.getByRole('radio', { name: 'Reinickendorf 5' })).toBeChecked();
     await expect(admin.locator('.metriken')).toContainText('2 gemeldet');
     await expect(admin.locator('.metriken')).toContainText('1 / 1');
-    // Das Gebiet ordnet 12518 dem Wahlkreis Reinickendorf 5 zu.
     await expect(admin.locator('#wahl')).toContainText('1205 – Reinickendorf 5');
     await expect(admin.locator('.wahlkreis h3')).toContainText('Reinickendorf 5');
   });
@@ -124,10 +136,11 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
     await expect(zeile).toContainText('Erfasst');
     await expect(zeile).not.toContainText('Prüffälle offen');
     await zeile.click();
-    // Das Wahllokal steht rechts im Dashboard, links bleibt die Kachelkarte mit der gewaehlten Kachel.
+    // Das Wahllokal kommt im Dashboard unter den Ueberblick des Wahlkreises; die Kachel bleibt markiert.
     await expect(admin).toHaveURL(new RegExp(`#dashboard/${WAHLLOKAL}$`));
     await expect(admin.locator('.kachel[aria-current="true"]')).toHaveAttribute('href', `#dashboard/${WAHLLOKAL}`);
-    await expect(admin.locator('.metriken')).toContainText('2 / 2');
+    await expect(admin.locator('.dashboard__inhalt > div:first-child .metriken')).toContainText('2 gemeldet');
+    await expect(admin.locator('.wahllokal-detail .metriken')).toContainText('2 / 2');
     await zeilen(admin).first().click();
     await expect(zeilen(admin)).toHaveCount(3); // der Stapel und seine zwei Belege
     await admin.getByRole('button', { name: 'Beleg', exact: true }).first().click();
@@ -137,6 +150,7 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
     await admin.locator('dialog.beleg-dialog').first().getByRole('button', { name: 'Beleg schließen' }).click();
     await admin.keyboard.press('Escape');
     await expect(admin).toHaveURL(/#dashboard$/);
+    await expect(admin.locator('.wahllokal-detail')).toBeEmpty();
     await expect(admin.locator('.metriken')).toContainText('2 gemeldet');
   });
 

@@ -281,6 +281,7 @@ input:focus, select:focus, textarea:focus {
 
 .werkzeuge { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 24px 0; }
 .werkzeuge .suche { width: min(100%, 300px); }
+.werkzeuge__titel { display: block; margin-bottom: 6px; color: var(--akzent-dunkel); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
 
 .inhalt { padding: 20px 24px 32px; }
 
@@ -323,7 +324,6 @@ input:focus, select:focus, textarea:focus {
 .panel h2 { margin-bottom: 12px; color: var(--akzent-dunkel); font-size: 1rem; font-weight: 800; }
 .zaehler { margin: 0 0 12px; color: var(--gedaempft); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 .leer { margin: 0; color: var(--gedaempft); }
-.mehr { display: inline-block; margin-top: 10px; font-size: 0.85rem; font-weight: 700; }
 
 .fortschritt { display: block; width: 100%; height: 8px; overflow: hidden; border-radius: 999px; background: #e3e9e5; }
 .fortschritt__wert { display: block; height: 100%; border-radius: inherit; background: var(--akzent); }
@@ -352,7 +352,10 @@ input:focus, select:focus, textarea:focus {
 
 /* Anteile je Wahlvorschlag: Name, Balken, Prozent, Stimmen */
 .anteile { display: grid; gap: 7px; }
-.anteil { display: grid; grid-template-columns: minmax(0, 15rem) 1fr 4.2rem 4.5rem; align-items: center; gap: 10px; font-size: 0.86rem; }
+/* Im Dashboard alle Wahlvorschlaege; erst bei sehr langen Listen (ab rund 15) scrollen. */
+.anteile--scroll { max-height: 28rem; padding-right: 6px; overflow-y: auto; }
+/* Der Name gibt nach, damit auch in schmalen Bloecken (Dashboard) Platz fuer den Balken bleibt. */
+.anteil { display: grid; grid-template-columns: minmax(6rem, min(14rem, 30%)) minmax(4rem, 1fr) 4.2rem 4.5rem; align-items: center; gap: 10px; font-size: 0.86rem; }
 .anteil__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .anteil__balken { height: 12px; overflow: hidden; border-radius: 4px; background: #edf1ee; }
 .anteil__balken span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--akzent), #4f9a70); }
@@ -372,8 +375,9 @@ input:focus, select:focus, textarea:focus {
 .wahlkreise { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .wahlkreis { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .wahlkreis + .wahlkreis { padding-top: 12px; border-top: 1px solid #edf1ee; }
-.wahlkreis h3 { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 0.88rem; font-weight: 800; white-space: nowrap; }
-.wahlkreis h3 small { flex: 1; min-width: 0; overflow: hidden; color: var(--gedaempft); font-size: 0.75rem; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.wahlkreis h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0 0 4px; font-size: 0.88rem; font-weight: 800; white-space: nowrap; }
+/* Die Beschreibung (Ortsteile) in eigener Zeile unter Name und Stand, sonst bleibt von ihr nur "Heilige..." */
+.wahlkreis h3 small { order: 1; flex: 1 0 100%; min-width: 0; overflow: hidden; color: var(--gedaempft); font-size: 0.75rem; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .wahlkreis h3 span { flex: none; margin-left: auto; color: var(--gedaempft); font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums; }
 .wahlkreis__zeile { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); align-items: start; gap: 8px; }
 .wahlkreis__zeile:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
@@ -398,10 +402,18 @@ input:focus, select:focus, textarea:focus {
 
 /* Dashboard: links die Kachelkarte (bleibt stehen), rechts Wahlkreis-Ueberblick oder Wahllokal */
 .dashboard { display: grid; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); align-items: start; gap: 18px; }
-.dashboard__karte { position: sticky; top: 0; }
+/* Unterhalb der klebenden Kopfzeile (60 px) stehen bleiben, nicht unter ihr. */
+.dashboard__karte { position: sticky; top: 76px; }
 .dashboard__inhalt { min-width: 0; }
 .dashboard__inhalt .panel { margin-bottom: 18px; }
 .dashboard__inhalt .raster .panel { margin-bottom: 0; }
+/* Alle fuenf Kennzahlen in einer Reihe statt einer einzelnen in der zweiten. */
+.dashboard__inhalt .metriken { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.dashboard__inhalt .metrik { padding: 14px 12px 14px 18px; }
+.dashboard__inhalt .metrik__wert { font-size: 1.7rem; white-space: nowrap; }
+/* Lange Listen (Handlungsbedarf bei vielen Wahllokalen) scrollen, statt den Block meterlang zu ziehen. */
+.liste--scroll { max-height: 28rem; padding-right: 6px; overflow-y: auto; }
+.wahllokal-detail:not(:empty) { padding-top: 18px; border-top: 2px solid var(--akzent-dunkel); scroll-margin-top: 12px; }
 @media (max-width: 1100px) {
   .dashboard { grid-template-columns: minmax(0, 1fr); }
   .dashboard__karte { position: static; }
@@ -424,11 +436,29 @@ input:focus, select:focus, textarea:focus {
 /* Gemeldet, aber noch nicht vollstaendig: deutlich blau, damit es sich von den ungemeldeten abhebt. */
 .kachel.status--laufend { background: color-mix(in srgb, var(--farbe) 25%, white); }
 .kachel__fuellung { position: absolute; inset: auto 0 0; background: color-mix(in srgb, var(--farbe) 55%, white); }
+.wahlkreis-liste button {
+  display: grid;
+  width: 100%;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+.wahlkreis-liste button:hover { background: var(--akzent-hell); }
+.wahlkreis-liste__kopf { display: flex; gap: 10px; }
+.wahlkreis-liste__kopf span { margin-left: auto; color: var(--gedaempft); font-variant-numeric: tabular-nums; }
 .kachel__nummer { position: relative; overflow: hidden; max-width: 100%; padding: 0 2px; text-overflow: ellipsis; white-space: nowrap; }
 
 .liste { display: grid; margin: 0; padding: 0; list-style: none; }
 .liste li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #edf1ee; font-size: 0.88rem; }
 .liste li:last-child { border-bottom: 0; }
+.liste a { color: var(--akzent-dunkel); font-weight: 600; text-decoration: none; }
+.liste a:hover { text-decoration: underline; }
 .liste__rechts { margin-left: auto; color: var(--gedaempft); text-align: right; white-space: nowrap; }
 
 .chips, .segmente { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -453,7 +483,9 @@ input:focus, select:focus, textarea:focus {
 .chip[aria-pressed='true'] .chip__zahl, .chip[aria-checked='true'] .chip__zahl { color: #cfe3d6; }
 
 .detail-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 16px; }
-.detail-kopf h2 { font-size: 1.35rem; }
+.detail-kopf h2 { min-width: 0; font-size: 1.35rem; }
+/* Das Schliessen-Kreuz bleibt rechts in der Zeile, auch wenn Name und Status umbrechen. */
+.detail-kopf { flex-wrap: nowrap; }
 
 .vorschau p { margin: 0 0 8px; font-size: 0.9rem; }
 .fehlerliste { margin: 0 0 12px; padding-left: 20px; color: var(--status-fehler); font-size: 0.85rem; }

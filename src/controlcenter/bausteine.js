@@ -32,16 +32,12 @@ export const stimmZaehler = stimme =>
   h('p', { class: 'zaehler' }, `${formatZahl(stimme.gueltig)} eindeutig · ${formatZahl(stimme.leer)} leer · ${formatZahl(stimme.mehrfach)} mehrfach · ${formatZahl(stimme.zweifelsfall)} unklar`);
 
 /** Waagrechte Balken je Wahlvorschlag; Breite = Anteil an den eindeutig erkannten Stimmen. */
-export const anteilListe = (stimme, limit = Infinity) => {
-  const rows = getAnteile(stimme);
-  return h('div', { class: 'anteile' },
-    rows.slice(0, limit).map(row => h('div', { class: 'anteil' },
-      h('span', { class: 'anteil__name', title: row.beschriftung }, row.beschriftung),
-      h('span', { class: 'anteil__balken' }, h('span', { style: `width: ${row.anteil * 100}%` })),
-      h('span', { class: 'anteil__wert' }, formatProzent(row.anteil)),
-      h('span', { class: 'anteil__zahl' }, formatZahl(row.anzahl)))),
-    rows.length > limit && h('a', { class: 'mehr', href: '#ergebnisse' }, `Alle ${rows.length} Wahlvorschläge`));
-};
+export const anteilListe = (stimme, art = '') => h('div', { class: `anteile${art && ` anteile--${art}`}` },
+  getAnteile(stimme).map(row => h('div', { class: 'anteil' },
+    h('span', { class: 'anteil__name', title: row.beschriftung }, row.beschriftung),
+    h('span', { class: 'anteil__balken' }, h('span', { style: `width: ${row.anteil * 100}%` })),
+    h('span', { class: 'anteil__wert' }, formatProzent(row.anteil)),
+    h('span', { class: 'anteil__zahl' }, formatZahl(row.anzahl)))));
 
 /** Knopf in einer Tabellenzelle; die Zeile selbst reagiert nicht zusaetzlich auf denselben Klick. */
 export const zellenKnopf = (text, action) => ({ data }) => data && h('button', {

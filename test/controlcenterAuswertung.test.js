@@ -111,6 +111,8 @@ test('Wahllokale gruppiert nach den Wahlkreisen des Gebiets, getrennt nach Urnen
     ['', ['518', '519'], [], 0, 10],
   ]);
   assert.equal(gruppen[0].wahlkreis.name, 'Reinickendorf 1');
+  // 12102 hat noch keine Stimmzettelzahl gemeldet: ohne sie ist die Summe der erwarteten Zettel unvollstaendig.
+  assert.deepEqual(gruppen.map(({ wahllokale, ungemeldet }) => [wahllokale, ungemeldet]), [[2, 1], [3, 0], [2, 0]]);
   assert.deepEqual(getWahlkreise([lokal('12301', 'Allein', 1, 0)], gebiet)[0].urne.map(row => row.bezirk), ['12301'], 'ohne Vergleich die volle Nummer');
   assert.deepEqual(getWahlkreise([lokal('12101', 'Kita', 1, 0)], undefined).map(row => row.id), [''], 'ohne Gebiet eine Gruppe');
 });

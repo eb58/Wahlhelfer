@@ -49,6 +49,7 @@ const toGruppe = (wahlkreis, urne, brief) => {
   return {
     id: wahlkreis?.nummer ?? '', wahlkreis, urne: urne.map(kachel), brief: brief.map(kachel),
     zettel: sum(lokale, lokal => lokal.zettel), erwartet: sum(lokale, lokal => lokal.erwartet ?? 0),
+    wahllokale: lokale.length, ungemeldet: lokale.filter(lokal => lokal.erwartet === null).length,
   };
 };
 
