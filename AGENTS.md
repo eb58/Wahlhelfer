@@ -125,7 +125,7 @@ Siehe `docs/Konzeptstudie_Digitaler_Wahlassistent.md`, der implementierte Erkenn
   Oeffnen mit `resizeMode: 'none'` angefordert (sonst Ausschnitt oder 640x480); unter `MIN_KURZE_KANTE`
   oder ohne Kamera geht es ueber die Kamera-App (`capture="environment"`), ebenso auf Wunsch; "Zurück zur
   Live-Kamera" schaltet zurueck bzw. versucht nach einem Fehlstart einen neuen Start.
-  Aufnehmen und Bestaetigen liegen auf Daumenhoehe fest unten; waehrend der Erkennung laeuft im Knopf
+  Aufnehmen und Bestaetigen liegen fest ganz unten, die Vorschau nimmt den Platz darueber; waehrend der Erkennung laeuft im Knopf
   ein Laufband (reine CSS-Animation, die auch bei blockierter Seite weiterlaeuft).
 - Belege gehen schon nach "Geprueft - zum Stapel" im Hintergrund zum Server (`vorabUpload.js`); beim
   Senden wird nur nachgeladen, was fehlt. `&diagnose` im Link zeigt nach jeder Aufnahme die Dauer der

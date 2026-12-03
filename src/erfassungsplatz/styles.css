@@ -178,14 +178,13 @@ input:not([type='checkbox'], [type='file']), select {
 @media (hover: none) and (pointer: coarse) {
   #dateiKnopf { display: none; }
 
-  /* Aufnehmen und Bestaetigen liegen am Smartphone unten, auf der Hoehe des Ausloesers der Kamera-App
-     (rund ein Siebtel der Bildschirmhoehe ueber dem Rand): der Daumen bleibt an einer Stelle. Sichtbar
-     ist immer nur einer der beiden - sie teilen den Platz. */
+  /* Aufnehmen und Bestaetigen liegen am Smartphone ganz unten: der Daumen bleibt an einer Stelle.
+     Sichtbar ist immer nur einer der beiden - sie teilen den Platz. */
   #erfassenKnopf, #zettelBestaetigen {
     position: fixed;
     z-index: 10;
     right: 12px;
-    bottom: calc(max(64px, 14vh, env(safe-area-inset-bottom)) + 50px);
+    bottom: max(12px, env(safe-area-inset-bottom));
     left: 12px;
     width: auto;
     min-height: 64px;
@@ -193,27 +192,29 @@ input:not([type='checkbox'], [type='file']), select {
     box-shadow: 0 6px 20px rgb(30 43 37 / 25%);
     font-size: 1.1rem;
   }
-  /* Live-Kamera: ein Bild rechts ueber dem Knopf, gross genug, um zu sehen, ob der Zettel ganz drauf ist. */
+  /* Live-Kamera: so gross, wie der Platz zwischen Stapelanzeige und Knopf erlaubt - man soll sehen,
+     ob der Zettel ganz drauf ist. Rund 360px bleiben fuer Kopf, Stapel, Beschriftung und Knopf. */
   .live-kamera {
-    position: fixed;
-    z-index: 10;
-    right: 12px;
-    bottom: calc(max(64px, 14vh, env(safe-area-inset-bottom)) + 50px + 64px + 10px);
     display: grid;
+    justify-items: center;
     gap: 2px;
     margin: 0;
     color: #748078;
     font-size: 0.65rem;
-    text-align: center;
   }
-  .live-kamera video { width: min(36vw, 160px); aspect-ratio: 3 / 4; object-fit: cover; border-radius: 10px; background: #1e2b25; }
+  .live-kamera video {
+    height: max(180px, min(100dvh - 360px, (100vw - 40px) * 4 / 3));
+    max-width: 100%;
+    aspect-ratio: 3 / 4;
+    object-fit: cover;
+    border-radius: 10px;
+    background: #1e2b25;
+  }
   #kameraAppKnopf, #liveKameraKnopf { margin-top: 4px; }
   /* Ohne Wertung bliebe von der Karte nur ein leerer Streifen. */
   #ansichtErfassen:has(#wertungBereich[hidden]) { display: contents; }
   /* Platz unter dem Inhalt, damit der Knopf nichts verdeckt. */
-  .app { padding-bottom: calc(64px + max(64px, 14vh) + 66px); }
-  /* Mit Live-Kamera auch Platz fuer die Vorschau (Hoehe = Breite * 4/3, dazu Beschriftung). */
-  .app:has(#liveKamera:not([hidden])) { padding-bottom: calc(64px + max(64px, 14vh) + 66px + min(48vw, 214px) + 24px); }
+  .app { padding-bottom: calc(64px + max(12px, env(safe-area-inset-bottom)) + 16px); }
 }
 
 .status { margin: 10px 0 0; color: #748078; font-size: 0.85rem; text-align: center; }
