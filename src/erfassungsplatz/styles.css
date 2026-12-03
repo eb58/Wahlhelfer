@@ -193,7 +193,7 @@ input:not([type='checkbox'], [type='file']), select {
     box-shadow: 0 6px 20px rgb(30 43 37 / 25%);
     font-size: 1.1rem;
   }
-  /* Live-Kamera: nur ein kleines Bild rechts ueber dem Knopf - der Zettel liegt ja vor einem. */
+  /* Live-Kamera: ein Bild rechts ueber dem Knopf, gross genug, um zu sehen, ob der Zettel ganz drauf ist. */
   .live-kamera {
     position: fixed;
     z-index: 10;
@@ -206,12 +206,14 @@ input:not([type='checkbox'], [type='file']), select {
     font-size: 0.65rem;
     text-align: center;
   }
-  .live-kamera video { width: 60px; height: 80px; object-fit: cover; border-radius: 8px; background: #1e2b25; }
-  #kameraAppKnopf { margin-top: 4px; }
+  .live-kamera video { width: min(36vw, 160px); aspect-ratio: 3 / 4; object-fit: cover; border-radius: 10px; background: #1e2b25; }
+  #kameraAppKnopf, #liveKameraKnopf { margin-top: 4px; }
   /* Ohne Wertung bliebe von der Karte nur ein leerer Streifen. */
   #ansichtErfassen:has(#wertungBereich[hidden]) { display: contents; }
   /* Platz unter dem Inhalt, damit der Knopf nichts verdeckt. */
   .app { padding-bottom: calc(64px + max(64px, 14vh) + 66px); }
+  /* Mit Live-Kamera auch Platz fuer die Vorschau (Hoehe = Breite * 4/3, dazu Beschriftung). */
+  .app:has(#liveKamera:not([hidden])) { padding-bottom: calc(64px + max(64px, 14vh) + 66px + min(48vw, 214px) + 24px); }
 }
 
 .status { margin: 10px 0 0; color: #748078; font-size: 0.85rem; text-align: center; }

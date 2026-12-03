@@ -150,6 +150,7 @@ const syncKamera = () => {
   if (!laufen && kamera.aktiv) kamera.stop();
   $('liveKamera').hidden = !kamera.aktiv;
   $('kameraAppKnopf').hidden = !kamera.aktiv || !!state.pending;
+  $('liveKameraKnopf').hidden = !kameraAus || !state.stapel || !!state.pending;
 };
 
 /** Loescht die vorherige Wertung, sobald eine neue Aufnahme angestossen wird - sonst
@@ -274,6 +275,12 @@ $('kameraAppKnopf').addEventListener('click', () => {
   clearWertung();
   renderStapel();
   openInput($('erfassenEingabe'));
+});
+// Zurueck: auch nach einem Fehlstart der Live-Kamera einen neuen Versuch erlauben.
+$('liveKameraKnopf').addEventListener('click', () => {
+  kameraAus = false;
+  $('erfassenStatus').hidden = true;
+  renderStapel();
 });
 globalThis.document.addEventListener('visibilitychange', () => renderStapel());
 $('dateiKnopf').addEventListener('click', () => { clearWertung(); openInput($('dateiEingabe')); });
