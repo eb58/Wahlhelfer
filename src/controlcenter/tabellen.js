@@ -1,5 +1,6 @@
 /** AG Grid fuer das ControlCenter: Module, Farben wie controlcenter.css und deutsche Texte (wie Mitgliederverwaltung). */
 import { AllCommunityModule, ModuleRegistry, createGrid, themeQuartz } from 'ag-grid-community';
+import { loadReihenfolge, orderSpalten, storeReihenfolge } from './spaltenReihenfolge.js';
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
@@ -63,18 +64,33 @@ const wireFilterControls = (element, api) => {
 /** Ist irgendein Filter aktiv - Suchfeld oder Spaltenfilter? */
 export const isGefiltert = api => !!api.getGridOption('quickFilterText') || Object.keys(api.getFilterModel() ?? {}).length > 0;
 
+/** Verschobene Spalten merken und - auch wenn die Spalten spaeter neu gesetzt werden - wieder so anordnen. */
+const merkeReihenfolge = (api, name) => {
+  const ids = () => api.getAllGridColumns().map(spalte => spalte.getColId());
+  const anordnen = () => {
+    const ziel = orderSpalten(ids(), loadReihenfolge(name));
+    if (ziel.join() !== ids().join()) api.applyColumnState({ state: ziel.map(colId => ({ colId })), applyOrder: true });
+  };
+  api.addEventListener('gridColumnsChanged', anordnen);
+  api.addEventListener('columnMoved', event => { if (event.finished && event.source !== 'api') storeReihenfolge(name, ids()); });
+  anordnen();
+};
+
 /**
  * Gemeinsame Vorgaben; `getRowId` haelt Sortierung, Filter und Scrollstand bei jeder Aktualisierung.
  * Jede Spalte mit Filter hat eine Filterzeile unter dem Kopf; kleine Tabellen schalten sie mit
- * `defaultColDef: { floatingFilter: false }` ab.
+ * `defaultColDef: { floatingFilter: false }` ab. Mit `name` merkt sich die Tabelle die Spaltenreihenfolge.
  */
-export const createTabelle = (element, { defaultColDef, ...options }) => {
+export const createTabelle = (element, { name, defaultColDef, ...options }) => {
   const api = createGrid(element, {
     theme, localeText,
     defaultColDef: { sortable: true, resizable: true, filter: true, floatingFilter: true, filterParams: { buttons: ['reset'] }, minWidth: 90, ...defaultColDef },
     animateRows: false,
+    // Spalten lassen sich verschieben, aber nicht durch Herausziehen aus der Tabelle ausblenden.
+    suppressDragLeaveHidesColumns: true,
     ...options,
   });
   wireFilterControls(element, api);
+  if (name) merkeReihenfolge(api, name);
   return api;
 };

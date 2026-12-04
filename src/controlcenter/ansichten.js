@@ -232,6 +232,7 @@ const dashboard = (kontext, route) => {
 const wahllokale = ({ inhalt, werkzeuge, state }) => {
   const element = h('div', { class: 'tabelle' });
   const tabelle = createTabelle(element, {
+    name: 'wahllokale',
     getRowId: ({ data }) => data.nummer,
     rowClass: 'klickbar',
     onRowClicked: ({ data }) => zuWahllokal(data.nummer),
@@ -317,6 +318,7 @@ const wahllokalDetail = ({ state, showFehler, setTitel, zeigeBeleg }, nummer) =>
     stapelDetail.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   const stapelTabelle = createTabelle(stapelElement, {
+    name: 'stapel',
     rowClass: 'klickbar', getRowId: ({ data }) => data.id, defaultColDef: { floatingFilter: false },
     onRowClicked: ({ data }) => zeigeStapel(data.id),
     columnDefs: [
@@ -364,6 +366,7 @@ const ergebnisse = ({ inhalt, werkzeuge, state }) => {
   const element = h('div', { class: 'tabelle' });
   let spaltenFuer;
   const tabelle = createTabelle(element, {
+    name: 'ergebnisse',
     getRowId: ({ data }) => (data.gesamtZeile ? '__gesamt' : data.nummer),
     rowClass: 'klickbar',
     getRowClass: ({ data }) => (data?.gesamtZeile ? 'zeile--gesamt' : ''),
@@ -422,7 +425,7 @@ const prueffaelle = ({ inhalt, werkzeuge, showFehler, zeigeBeleg }) => {
   const info = h('p', { class: 'zaehler' }, 'Prüffälle werden geladen …');
   let aktiv = true;
   let namen = new Map();
-  const tabelle = createTabelle(element, { getRowId: ({ data }) => data.id, rowClass: 'klickbar', onRowClicked: ({ data }) => zeigeBeleg(data), loading: true });
+  const tabelle = createTabelle(element, { name: 'prueffaelle', getRowId: ({ data }) => data.id, rowClass: 'klickbar', onRowClicked: ({ data }) => zeigeBeleg(data), loading: true });
   werkzeuge.append(...suchfeld(tabelle, 'Wahllokal, Wertung … suchen'));
   inhalt.append(panel(null,
     h('p', { class: 'hinweis' }, 'Zettel mit leerer, mehrfacher oder unklarer Stimme. Darüber entscheidet der Wahlvorstand am Papierzettel; eine Entscheidung lässt sich hier noch nicht erfassen.'),
@@ -457,6 +460,7 @@ const eingaenge = ({ inhalt, werkzeuge }) => {
   const element = h('div', { class: 'tabelle' });
   const info = h('p', { class: 'zaehler' });
   const tabelle = createTabelle(element, {
+    name: 'eingaenge',
     getRowId: ({ data }) => data.id, rowClass: 'klickbar', onRowClicked: ({ data }) => zuWahllokal(data.wahllokal),
     columnDefs: [
       { field: 'eingang', headerName: 'Eingang', minWidth: 180, sort: 'desc', valueFormatter: ({ value }) => formatZeitpunkt(value) },
@@ -503,7 +507,7 @@ const eingabeSpalte = (field, headerName, platzhalter) => ({
   cellClassRules: { 'zelle--leer': ({ value }) => !value },
 });
 
-const wahlvorsteherPanel = showFehler => {
+const wahlvorsteherPanel = (showFehler, waehle) => {
   const element = h('div', { class: 'zugang-tabelle' });
   const sendeMeldung = meldung();
   const alleKnopf = h('button', { class: 'knopf', type: 'button', disabled: true, onclick: () => senden({ alle: true }) }, 'Links an alle senden');
@@ -537,7 +541,10 @@ const wahlvorsteherPanel = showFehler => {
     try { anzeigen((await api(`zugaenge/${encodeURIComponent(nummer)}`, {}, 'DELETE')).zugaenge); } catch (error) { showFehler(error); }
   };
   const tabelle = createTabelle(element, {
-    getRowId: ({ data }) => data.nummer, loading: true,
+    name: 'zugaenge',
+    getRowId: ({ data }) => data.nummer, loading: true, rowClass: 'klickbar',
+    // Klick auf Nummer, Name oder Link uebernimmt das Wahllokal ins Formular "bearbeiten".
+    onCellClicked: ({ colDef, data }) => { if (!colDef.editable && !colDef.cellRenderer) waehle(data); },
     // Wahlvorsteher und E-Mail direkt in der Tabelle aendern (ein Klick); gespeichert wird jede Aenderung sofort.
     singleClickEdit: true, stopEditingWhenCellsLoseFocus: true,
     onCellValueChanged: async ({ data }) => {
@@ -570,7 +577,13 @@ const wahlvorsteherPanel = showFehler => {
 };
 
 const verwaltung = ({ inhalt, state, refresh, showFehler }) => {
-  const vorsteher = wahlvorsteherPanel(showFehler);
+  const vorsteher = wahlvorsteherPanel(showFehler, lokal => {
+    feld('nummer').value = lokal.nummer;
+    pruefeNummer();
+    registrierMeldung.hidden = true;
+    form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    feld('name').focus({ preventScroll: true });
+  });
   // Registrieren oder bearbeiten: bei einer bekannten Nummer zeigt das Formular das Wahllokal und speichert Aenderungen.
   const registrierMeldung = meldung();
   const knopf = h('button', { class: 'knopf', type: 'submit' }, 'Wahllokal registrieren');
@@ -644,7 +657,7 @@ const verwaltung = ({ inhalt, state, refresh, showFehler }) => {
 
   inhalt.append(vorsteher.element, h('div', { class: 'raster' },
     panel('Wahllokal registrieren oder bearbeiten',
-      h('p', { class: 'hinweis' }, 'Eine schon registrierte Nummer eingeben, um Name, Wahlvorsteher und E-Mail zu ändern.'), form, registrierMeldung),
+      h('p', { class: 'hinweis' }, 'Wahllokal oben in der Liste anklicken oder seine Nummer eingeben, um Name, Wahlvorsteher und E-Mail zu ändern.'), form, registrierMeldung),
     panel('Wahllokale importieren',
       h('p', { class: 'hinweis' }, 'CSV mit den Spalten Nummer, Name, Wahlvorsteher und E-Mail (die letzten beiden freiwillig) – getrennt durch Semikolon, Komma oder Tab. Eine Kopfzeile wird erkannt. Bereits registrierte Wahllokale werden nicht neu angelegt, Wahlvorsteher und E-Mail aber übernommen.'),
       h('label', {}, 'Datei', datei), h('label', {}, 'oder Inhalt einfügen', textfeld), vorschau, importKnopf, importMeldung),

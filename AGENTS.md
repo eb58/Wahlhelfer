@@ -155,7 +155,8 @@ Siehe `docs/Konzeptstudie_Digitaler_Wahlassistent.md`, der implementierte Erkenn
   `test/controlcenterAuswertung.test.js`). Tabellen immer mit AG Grid und `getRowId`, damit Sortierung
   und Filter die Aktualisierung ueberstehen. Filter wie in Mitgliederverwaltung und Gratulationsdienst:
   `createTabelle` gibt jeder Spalte eine Filterzeile mit × zum Loeschen, `suchfeld()` liefert Suche und
-  "Filter löschen" fuer alles. Das Dashboard zeigt vorgabemaessig alle Wahlkreise zusammen
+  "Filter löschen" fuer alles. Spalten lassen sich verschieben, nicht ausblenden; mit `name` merkt sich eine Tabelle
+  ihre Spaltenreihenfolge im localStorage (`spaltenReihenfolge.js`). Das Dashboard zeigt vorgabemaessig alle Wahlkreise zusammen
   ("Gesamt", links die Liste der Wahlkreise, darunter ueber die volle Breite die Kachelkarten aller
   Wahlkreise); nach Wahl eines Wahlkreises links dessen Kachelkarte, rechts
   dessen Ueberblick, nach Klick auf eine Kachel (`#dashboard/12518`, Esc schliesst) darunter das Wahllokal im

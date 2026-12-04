@@ -66,10 +66,11 @@
         <div class="stapel-leiste" id="stapelLeiste" hidden>
           <div class="stapel-leiste__text">
             <span>Stapel</span>
+            <!-- Nur solange der Stapel leer ist (versehentlich oder mit falscher Groesse begonnen). -->
+            <button class="datei-knopf stapel-abbrechen" id="stapelVerwerfen" type="button" hidden>abbrechen</button>
             <strong id="stapelFortschritt" aria-live="polite"></strong>
           </div>
           <progress id="stapelBalken" max="20" value="0"></progress>
-          <button class="datei-knopf" id="stapelVerwerfen" type="button" hidden>Leeren Stapel verwerfen</button>
         </div>
 
         <label class="kontrolle" id="stapelKontrolle" hidden><input id="eingangLeer" type="checkbox" /> Eingangsstapel leer; Ausgangsstapel und ausgesonderte Prüffälle sind vollständig.</label>

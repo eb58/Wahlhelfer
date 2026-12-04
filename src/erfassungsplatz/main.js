@@ -63,7 +63,7 @@ const renderStapel = () => {
   $('zettelBestaetigen').disabled = state.busy;
   $('zettelVerwerfen').disabled = state.busy;
   $('stapelVerwerfen').hidden = !(state.fremderStapel || stapel?.zettel.length === 0) || state.busy || !!state.pending;
-  $('stapelVerwerfen').textContent = state.fremderStapel ? 'Nicht passenden Stapel verwerfen' : 'Leeren Stapel verwerfen';
+  $('stapelVerwerfen').textContent = state.fremderStapel ? 'Nicht passenden Stapel verwerfen' : 'abbrechen';
   syncKamera();
 };
 
