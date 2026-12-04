@@ -173,12 +173,16 @@ function deployRelease(string $home, string $webroot, string $app, string $actio
     }
 }
 
-if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
+// PHP-CGI setzt SCRIPT_FILENAME nicht und wechselt ins Skriptverzeichnis; argv[0]
+// bleibt relativ zum SSH-Startordner. Die zuerst geladene Datei ist dagegen eindeutig.
+if ((get_included_files()[0] ?? null) === __FILE__) {
     if (PHP_SAPI !== 'cli' && isset($_SERVER['REQUEST_METHOD'])) exit(1);
     try {
         $args = $_SERVER['argv'] ?? [];
         if (count($args) !== 5) throw new RuntimeException('Aufruf: deploy-release.php Webroot AppPath activate|rollback|restore Kennung');
-        deployRelease(getcwd(), $args[1], $args[2], $args[3], $args[4]);
+        // Der Helfer liegt immer unter <SSH-Home>/.wahlassistent-deploy/.
+        deployRelease(dirname(__DIR__), $args[1], $args[2], $args[3], $args[4]);
+        echo "WAHLASSISTENT_DEPLOY_OK:{$args[3]}:{$args[4]}\n";
     } catch (Throwable $error) {
         file_put_contents('php://stderr', $error->getMessage() . "\n");
         exit(1);

@@ -179,14 +179,56 @@ final class DeploymentTest extends TestCase
         $this->fails(fn() => $this->runRelease('../other'), 'Versionskennung');
     }
 
+    public function testWindowsArchiveUnpacksWithMatchingManifestAndHiddenFiles(): void
+    {
+        $archive = getenv('WAHL_DEPLOY_ARCHIVE');
+        if (!$archive) $this->markTestSkipped('Archiv wird von test:deploy unter Windows gebaut.');
+        $transfer = "$this->home/transfer";
+        mkdir($transfer);
+        exec('tar -xzf ' . escapeshellarg($archive) . ' -C ' . escapeshellarg($transfer) . ' 2>&1', $output, $status);
+        $this->assertSame(0, $status, implode("\n", $output));
+        $id = trim(file_get_contents("$transfer/wahlassistent/version.txt"));
+        $files = json_decode(file_get_contents("$transfer/$id-upload.json"), true, 512, JSON_THROW_ON_ERROR);
+        deployVerify("$transfer/wahlassistent", $files);
+        $this->assertFileExists("$transfer/wahlassistent/php-api/.htaccess");
+        $this->assertFileExists("$transfer/helper-$id.php");
+        $this->assertDirectoryDoesNotExist("$transfer/wahlassistent/php-api/bilder");
+        $this->assertFileDoesNotExist("$transfer/wahlassistent/helper-$id.php");
+    }
+
     public function testSshEntryPointUsesTheGivenHomeAndArguments(): void
     {
         $this->stage('ssh');
-        $helper = realpath(__DIR__ . '/../../server/deploy-release.php');
+        $helper = "$this->home/.wahlassistent-deploy/helper.php";
+        copy(__DIR__ . '/../../server/deploy-release.php', $helper);
         exec('cd ' . escapeshellarg($this->home) . ' && ' . escapeshellarg(PHP_BINARY)
             . ' -q -d register_argc_argv=1 ' . escapeshellarg($helper) . ' web app activate ssh 2>&1', $output, $status);
         $this->assertSame(0, $status, implode("\n", $output));
         $this->assertSame('ssh', file_get_contents("$this->live/version.txt"));
+        $this->assertContains('WAHLASSISTENT_DEPLOY_OK:activate:ssh', $output);
+    }
+
+    public function testCgiEntryPointWithChangedDirectoryAndRelativeArgvExecutesAndReportsErrors(): void
+    {
+        $this->stage('cgi');
+        $helper = "$this->home/.wahlassistent-deploy/helper.php";
+        copy(__DIR__ . '/../../server/deploy-release.php', $helper);
+        $invoke = function (string $action) use ($helper): array {
+            $args = var_export(['.wahlassistent-deploy/helper.php', 'web', 'app', $action, 'cgi'], true);
+            $code = 'unset($_SERVER[\'SCRIPT_FILENAME\']); chdir(' . var_export(dirname($helper), true)
+                . '); $_SERVER[\'argv\'] = ' . $args . '; require ' . var_export($helper, true) . ';';
+            exec('cd ' . escapeshellarg($this->home) . ' && ' . escapeshellarg(PHP_BINARY)
+                . ' -r ' . escapeshellarg($code) . ' 2>&1', $output, $status);
+            return [$output, $status];
+        };
+        [$output, $status] = $invoke('activate');
+        $this->assertSame(0, $status, implode("\n", $output));
+        $this->assertContains('WAHLASSISTENT_DEPLOY_OK:activate:cgi', $output);
+        $this->assertSame('cgi', file_get_contents("$this->live/version.txt"));
+        [$output, $status] = $invoke('diagnose');
+        $this->assertSame(1, $status);
+        $this->assertContains('Unbekannte Aktion.', $output);
+        $this->assertNotContains('WAHLASSISTENT_DEPLOY_OK:diagnose:cgi', $output);
     }
 
     public function testApacheServesTheSwitchedVersionAndProtectsConfigurationAndBelege(): void

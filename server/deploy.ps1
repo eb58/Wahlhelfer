@@ -37,6 +37,8 @@ finally { $hash.Dispose() }
 $remoteState = ".wahlassistent-deploy/$appKey"
 $remoteRelease = "$remoteState/releases/$release"
 $remoteHelper = ".wahlassistent-deploy/helper-$release.php"
+$remoteArchive = "$remoteState/$release.tar.gz"
+$remoteTransfer = "$remoteState/transfer-$release"
 
 function Read-Env([string] $path) {
     $values = @{}
@@ -86,22 +88,36 @@ function Assert-Success([string] $message) {
     }
 }
 
-function Invoke-Release([string] $action) {
-    ssh -p $Port @sshOpt "${User}@${Server}" "php -q -d register_argc_argv=1 '$remoteHelper' '$Webroot' '$AppPath' '$action' '$release'"
+function Invoke-Release([string] $action, [string] $prepare = '') {
+    $output = @(ssh -p $Port @sshOpt "${User}@${Server}" "${prepare}php -q -d register_argc_argv=1 '$remoteHelper' '$Webroot' '$AppPath' '$action' '$release'")
     Assert-Success "Versionsaktion '$action' fehlgeschlagen."
+    $receipt = "WAHLASSISTENT_DEPLOY_OK:${action}:$release"
+    if ($output -notcontains $receipt) { throw "Versionsaktion '$action' wurde vom PHP-Helfer nicht bestaetigt. Keine erfolgreiche Ausfuehrung nachgewiesen." }
+    $output | Where-Object { $_ -ne $receipt } | ForEach-Object { Write-Host $_ }
+}
+
+function Invoke-DeployRequest([string] $path, [switch] $Json) {
+    $uri = "$BaseUrl/$path"
+    try {
+        $headers = @{ 'Cache-Control' = 'no-cache' }
+        if ($Json) { return Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 30 }
+        return Invoke-WebRequest -UseBasicParsing -Uri $uri -Headers $headers -TimeoutSec 30
+    } catch {
+        $reason = if ($_.Exception.Response) { 'HTTP ' + [int]$_.Exception.Response.StatusCode } else { $_.Exception.Message }
+        throw "HTTP-Pruefung fehlgeschlagen: $uri ($reason)."
+    }
 }
 
 function Test-Live([string] $expectedVersion = '') {
-    $headers = @{ 'Cache-Control' = 'no-cache' }
     if ($expectedVersion) {
-        $version = Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/version.txt?deploy=$release" -Headers $headers -TimeoutSec 30
+        $version = Invoke-DeployRequest "version.txt?deploy=$release"
         if ($version.Content.Trim() -ne $expectedVersion) { throw 'Die neue Version ist unter der App-URL nicht erreichbar.' }
     }
     foreach ($page in @('erfassungsplatz/', 'controlcenter/')) {
-        $response = Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/$page" -Headers $headers -TimeoutSec 30
+        $response = Invoke-DeployRequest $page
         if ($response.StatusCode -ne 200) { throw "Seite $page nicht erreichbar." }
     }
-    $health = Invoke-RestMethod -Uri "$BaseUrl/php-api/index.php/health" -Headers $headers -TimeoutSec 30
+    $health = Invoke-DeployRequest 'php-api/index.php/health' -Json
     if ($health.status -ne 'ok') { throw 'API/Datenbank nicht erreichbar.' }
     foreach ($path in @('config.local.php', 'bilder/')) {
         $status = 0
@@ -166,24 +182,33 @@ Get-ChildItem -LiteralPath $deployDir -Recurse -File -Force | ForEach-Object {
 $manifestFile = Join-Path $deployRoot "$release-upload.json"
 [System.IO.File]::WriteAllText($manifestFile, ($manifest | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $false))
 
+# Wie bei senioren-luebars.berlin: ein komprimierter Transfer statt scp fuer jede Datei.
+# Windows-bsdtar vermeidet die Laufwerksbuchstaben-Probleme von Git-/MSYS-tar.
+$tar = Join-Path $env:SystemRoot 'System32/tar.exe'
+if (!(Test-Path -LiteralPath $tar)) { $tar = 'tar.exe' }
+$archive = Join-Path $deployRoot "$release.tar.gz"
+$helperFile = Join-Path $deployRoot "helper-$release.php"
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'deploy-release.php') -Destination $helperFile
+& $tar --format ustar -czf $archive -C $deployRoot 'wahlassistent' "$release-upload.json" "helper-$release.php"
+Assert-Success 'Deploy-Archiv konnte nicht erstellt werden.'
+Write-Host ("Archiv: {0:N0} KB" -f ((Get-Item -LiteralPath $archive).Length / 1KB)) -ForegroundColor DarkGray
+
 if ($SkipUpload) {
-    Write-Host "Upload uebersprungen. Paket liegt in $deployDir" -ForegroundColor Yellow
+    Write-Host "Upload uebersprungen. Archiv liegt in $archive" -ForegroundColor Yellow
     exit 0
 }
 
-Write-Host "Lade vollstaendige Version $release hoch..." -ForegroundColor Cyan
-ssh -p $Port @sshOpt "${User}@${Server}" "mkdir -p '$remoteState/releases' && mkdir '$remoteRelease'"
-Assert-Success 'Versionsverzeichnis konnte nicht angelegt werden.'
-$uploadFiles = Get-ChildItem -LiteralPath $deployDir -Force | ForEach-Object { $_.FullName }
-scp -r -P $Port @sshOpt @uploadFiles "${User}@${Server}:$remoteRelease/"
+Write-Host "Lade Archiv fuer Version $release hoch..." -ForegroundColor Cyan
+ssh -p $Port @sshOpt "${User}@${Server}" "mkdir -p '$remoteState/releases' && test ! -e '$remoteRelease' && mkdir '$remoteTransfer'"
+Assert-Success 'Transferverzeichnis konnte nicht angelegt werden.'
+scp -P $Port @sshOpt $archive "${User}@${Server}:$remoteArchive"
 Assert-Success 'Upload abgebrochen; die laufende Version bleibt unveraendert.'
-scp -P $Port @sshOpt $manifestFile "${User}@${Server}:$remoteState/$release-upload.json"
-Assert-Success 'Pruefsummen konnten nicht uebertragen werden.'
-scp -P $Port @sshOpt (Join-Path $PSScriptRoot 'deploy-release.php') "${User}@${Server}:$remoteHelper"
-Assert-Success 'Deployment-Helfer konnte nicht uebertragen werden.'
-ssh -p $Port @sshOpt "${User}@${Server}" "find '$remoteRelease' -type d -exec chmod 755 {} \; && find '$remoteRelease' -type f -exec chmod 644 {} \;"
-Assert-Success 'Dateirechte konnten nicht gesetzt werden.'
-Invoke-Release 'activate'
+$prepare = "tar -xzf '$remoteArchive' -C '$remoteTransfer' && " +
+    "mv '$remoteTransfer/wahlassistent' '$remoteRelease' && " +
+    "mv '$remoteTransfer/$release-upload.json' '$remoteState/$release-upload.json' && " +
+    "mv '$remoteTransfer/helper-$release.php' '$remoteHelper' && rmdir '$remoteTransfer' && rm -- '$remoteArchive' && " +
+    "find '$remoteRelease' -type d -exec chmod 755 {} \; && find '$remoteRelease' -type f -exec chmod 644 {} \; && "
+Invoke-Release 'activate' $prepare
 try { Test-Live $release }
 catch {
     $failure = $_

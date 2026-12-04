@@ -207,8 +207,10 @@ JPEG; die API nimmt bis 20 MB je Beleg an, auch ältere PNG- und PDF-Belege blei
    (Strato-Zugang, `-Webroot Seniorenclub`, `-AppPath wahlassistent`) stammen aus der
    Mitgliederverwaltung; andere Ziele z. B. mit
    `npm run deploy -- -Webroot <ordner> -BaseUrl https://example.com/wahlassistent/`.
-   Mit `-SkipUpload` entstehen nur das Paket und seine SHA-256-Prüfsummen unter `.deploy/`.
-   Upload und Prüfung erfolgen in einem neuen Versionsverzeichnis; erst danach wird umgeschaltet.
+   Mit `-SkipUpload` entsteht nur das lokale `.tar.gz`-Archiv unter `.deploy/`.
+   Es enthält Anwendung, SHA-256-Prüfsummen und Deployment-Helfer. Ein einzelner Archiv-Upload
+   ersetzt die vielen Dateiübertragungen; ausgepackt und geprüft wird in einem neuen
+   Versionsverzeichnis. Erst danach wird umgeschaltet.
 3. Die DB-Zugangsdaten stehen als `STRATO_DB_HOST`, `STRATO_DB_NAME`, `STRATO_DB_USER` und
    `STRATO_DB_PASSWORD` in der `.env` (siehe `.env.example`), der Absender der Links an die
    Wahlvorsteher als `STRATO_MAIL_FROM` (ein Postfach der eigenen Domain; versendet wird mit PHP
@@ -243,6 +245,8 @@ und die beiden JSON-Dateien der eingestellten Wahl. Danach prüft es über HTTPS
 beide Seiten, die API-Datenbankverbindung und die HTTP-403-Sperren für Konfiguration und Belege.
 Scheitert diese Prüfung, stellt es automatisch die vorherige Version wieder her. Ein verspäteter
 Prüffehler darf eine inzwischen neu aktivierte Version nicht zurücknehmen.
+Jede Versionsaktion muss ihre Ausführung ausdrücklich bestätigen; ein stiller PHP-Aufruf mit
+Exitcode 0 reicht nicht. Der SSH-Helfer berücksichtigt, dass PHP-CGI beim Start das Arbeitsverzeichnis wechselt.
 
 Bei der **ersten Umstellung** wird die bisherige Installation als `*-legacy` erhalten. Zwischen dem
 Verschieben des alten Verzeichnisses und dem Anlegen des Links kann es eine kurze Unterbrechung geben;
@@ -357,7 +361,9 @@ Der Wahl-Hash muss in Browser und PHP byteweise gleich sein; `test/wahl.test.js`
 `npm run test:deploy` prüft Versionswechsel in einem Wegwerf-Linux-Container mit Apache:
 unvollständige Uploads, Syntaxfehler, Übernahme der bisherigen Installation, gemeinsame Belege,
 Rollback, unterbrochene Umstellung, konkurrierende Aktivierung und HTTP-Zugriffssperren.
-Der Hoster wird dabei nicht kontaktiert. Unter Windows überspringt `test:php` diese Linux-Tests;
+Unter Windows werden zusätzlich der Archivbau mit `-SkipUpload`, das Entpacken unter Linux und
+die Aktionsbestätigungen in PowerShell geprüft. Der Hoster wird dabei nicht kontaktiert.
+Unter Windows überspringt `test:php` diese Linux-Tests;
 `test:deploy` führt sie vollständig aus.
 
 `npm run test:e2e` spielt den ganzen Weg im Browser durch (Playwright mit dem installierten Chrome):
