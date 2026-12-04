@@ -25,6 +25,8 @@ services:
       WAHL_DB_USER: wahlassistent
       WAHL_DB_PASSWORD: '${DB_PASSWORD:?Bitte DB_PASSWORD in .env setzen}'
       WAHL_BILDER_PATH: /data/bilder
+      # Links an die Wahlvorsteher nicht versenden, sondern ablegen (docker compose exec wahlassistent ls /tmp/mails).
+      WAHL_MAIL_OUTBOX: /tmp/mails
     volumes:
       # npm run watch schreibt nach dist/; Aenderungen an server/ wirken sofort.
       - .:/srv/wahlassistent:ro

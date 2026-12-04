@@ -44,13 +44,13 @@
       <section class="karte panel" id="meldungBereich" hidden>
         <form id="meldungForm">
           <label>Stimmzettel im Wahllokal <input id="stimmzettelzahl" type="number" inputmode="numeric" min="1" max="100000" required /></label>
-          <p class="hinweis">Vor Beginn der Auszählung die gezählte Anzahl an das Wahlamt melden.</p>
+          <p class="hinweis" id="meldungHinweis">Vor Beginn der Auszählung die gezählte Anzahl an das Wahlamt melden.</p>
           <button class="knopf" id="meldungSenden" type="submit">Stimmzettelzahl melden</button>
           <p class="status" id="meldungStatus" role="status" hidden></p>
         </form>
       </section>
       <section class="karte panel" id="stapelBereich">
-        <!-- Vor dem Stapel: nur die Stapelgroesse. Das Wahllokal steht im Link. -->
+        <!-- Vor dem Stapel: nur die Stapelgroesse. Das Wahllokal gehoert zum Link. -->
         <form id="stapelForm">
           <div class="zeile">
             <label>Zettel im Stapel <input id="stapelSoll" type="number" inputmode="numeric" min="1" max="100" value="20" required /></label>
@@ -118,6 +118,13 @@
 
       <!-- Fortschritt des gewaehlten Wahllokals ueber alle Erfassungsplaetze, ohne Stimmen. -->
       <section class="monitor" id="monitor" aria-live="polite" hidden></section>
+
+      <!-- Zwischen den Stapeln: Stimmzettelzahl korrigieren oder die Auszaehlung beenden (danach gilt der Link nicht mehr). -->
+      <section class="karte panel abschluss" id="abschlussBereich" hidden>
+        <button class="datei-knopf" id="korrekturKnopf" type="button">Stimmzettelzahl korrigieren</button>
+        <button class="datei-knopf" id="beendenKnopf" type="button">Auszählung beenden</button>
+        <p class="status" id="abschlussStatus" role="status" hidden></p>
+      </section>
     </main>
 
     <script type="module" src="main.js"></script>

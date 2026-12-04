@@ -116,8 +116,21 @@ Siehe `docs/Konzeptstudie_Digitaler_Wahlassistent.md`, der implementierte Erkenn
   (`../`) an einer Stelle.
 - Der Erfassungsplatz ist fuer das Smartphone gebaut: schmale Kopfzeile, je Phase nur das Noetige
   (vor dem Stapel die Stapelgroesse, waehrend des Stapels Fortschritt und Aufnahme, waehrend einer
-  Wertung nur diese, am Ende Kontrolle und Senden). Das Wahllokal kommt allein aus dem Link
-  (`?wahllokal=12518`, `findWahllokal()`); eine Auswahl gibt es bewusst nicht, angemeldet wird trotzdem.
+  Wertung nur diese, am Ende Kontrolle und Senden; zwischen den Stapeln Stimmzettelzahl korrigieren und
+  Auszaehlung beenden). Eine Auswahl des Wahllokals gibt es bewusst nicht.
+- **Der Link ist der Zugang:** Jedes Wahllokal bekommt per E-Mail einen Link
+  `erfassungsplatz/#zugang=<geheime Kennung>` (64 Hex-Zeichen, im Fragment, damit sie in keinem
+  Server-Log steht). `serverApi.js` nimmt die Kennung als Bearer-Token, `currentUser()` findet ueber
+  `wahllokal.zugang_hash` (nur SHA-256) den Wahlvorstand dieses Wahllokals - ohne Konto (`id` null),
+  ohne Anmeldung. Das ControlCenter (Verwaltung) pflegt Wahlvorsteher und E-Mail und sendet die Links:
+  "Links an alle senden" nur an Wahllokale ohne Link, nicht beendete; einzeln "Neu senden" ersetzt den
+  alten Link und oeffnet ein beendetes Wahllokal wieder; "Sperren" macht ihn ungueltig. Versand ueber
+  `mailer()` (PHP `mail()`, Absender `mail_from`); mit `mail_outbox` (lokaler Stack, E2E) landen die
+  Mails als Dateien. Admins oeffnen den Erfassungsplatz weiterhin mit Anmeldung und `?wahllokal=12518`.
+- "Auszaehlung beenden" (`POST /api/wahllokale/{nr}/beenden`) setzt `wahllokal.beendet` und loescht
+  den Link; danach nimmt der Server fuer das Wahllokal keine Stapel und keine Stimmzettelzahl mehr an
+  (ein schon gespeicherter Stapel darf erneut gesendet werden). Die Stimmzettelzahl ist bis dahin
+  korrigierbar.
 - Am Smartphone laeuft waehrend eines Stapels die Live-Kamera (`liveKamera.js`): ein Tipp nimmt das
   naechste Videobild auf und liefert es gleich als Beleg (`toBeleg(video)`). Bewusst kein
   `ImageCapture.takePhoto()` (hing am 15.10. nach 4-5 Aufnahmen); kommt binnen 3 s kein neues Videobild,
@@ -140,11 +153,13 @@ Siehe `docs/Konzeptstudie_Digitaler_Wahlassistent.md`, der implementierte Erkenn
   Menuepunkt eine Ansicht mit `update(data)`/`destroy()`), `bausteine.js` (DOM-Helfer `h()`, Kacheln,
   Balken), `tabellen.js` (AG Grid: Theme, deutsche Texte), `auswertung.js` (reine Logik, getestet in
   `test/controlcenterAuswertung.test.js`). Tabellen immer mit AG Grid und `getRowId`, damit Sortierung
-  und Filter die Aktualisierung ueberstehen. Das Dashboard zeigt vorgabemaessig alle Wahlkreise zusammen
+  und Filter die Aktualisierung ueberstehen. Filter wie in Mitgliederverwaltung und Gratulationsdienst:
+  `createTabelle` gibt jeder Spalte eine Filterzeile mit × zum Loeschen, `suchfeld()` liefert Suche und
+  "Filter löschen" fuer alles. Das Dashboard zeigt vorgabemaessig alle Wahlkreise zusammen
   ("Gesamt", links die Liste der Wahlkreise, darunter ueber die volle Breite die Kachelkarten aller
   Wahlkreise); nach Wahl eines Wahlkreises links dessen Kachelkarte, rechts
   dessen Ueberblick, nach Klick auf eine Kachel (`#dashboard/12518`, Esc schliesst) darunter das Wahllokal im
-  Detail; eine eigene Detailseite gibt es nicht mehr, alte `#wahllokal/...`-Links fuehren dorthin. Ausgelegt
+  Detail (ein gewaehlter Stapel zeigt seine Belege als Bildermatrix mit Wertung); eine eigene Detailseite gibt es nicht mehr, alte `#wahllokal/...`-Links fuehren dorthin. Ausgelegt
   auf breite Bildschirme. Ausgelegt auf 100-150 Wahllokale: `/api/ergebnisse`
   liefert keine Einzelbelege, die kommen je Stapel bzw. als Prueffall-Liste erst bei Bedarf.
 
@@ -152,7 +167,7 @@ Siehe `docs/Konzeptstudie_Digitaler_Wahlassistent.md`, der implementierte Erkenn
 
 - Beide Seiten brauchen den Build und die PHP-API; sie laufen nur gebaut beim Hoster oder lokal im
   Docker-Stack. Eine Startseite im App-Root gibt es nicht, Links fuehren direkt auf
-  `erfassungsplatz/?wahllokal=12518` bzw. `controlcenter/`.
+  `erfassungsplatz/#zugang=...` (Link aus der E-Mail) bzw. `controlcenter/`.
 - Die vollstaendige Anwendung mit Server laeuft beim Hoster (Strato, wie Mitgliederverwaltung und
   Gratulationsdienst): nur PHP und MariaDB, kein Node. Die API steht in `server/` (PHP, `lib.php`),
   wird von `server/deploy.ps1` als `php-api/` neben `dist/` und `configuration.js` gelegt und liest
@@ -167,13 +182,15 @@ Siehe `docs/Konzeptstudie_Digitaler_Wahlassistent.md`, der implementierte Erkenn
 - Der Beleg ist nicht das Kamera-Original, sondern die verkleinerte Aufnahme (kuerzere Kante `MAX_WIDTH`, 1600 px)
   als JPEG (`BELEG_QUALITY` 0.85, `toBeleg()` in `browserImage.js`). Erkannt wird genau dieser Beleg,
   damit er die Wertung reproduziert; `test/fotoWerkstatt.js` geht in den Fototests denselben Weg.
-- Anmeldung wie in Mitgliederverwaltung und Gratulationsdienst: Konten in `app_user` (Rolle `admin`
-  oder `wahlvorstand` mit festem Wahllokal), Sitzungen als SHA-256 in `app_session`, Konten per
+- Anmeldung wie in Mitgliederverwaltung und Gratulationsdienst: Konten in `app_user` (Rolle `admin`;
+  `wahlvorstand` mit festem Wahllokal gibt es noch, gebraucht wird es neben dem Link nicht), Sitzungen als SHA-256 in `app_session`, Konten per
   `server/create-user.php`. Nur solange `app_user` leer ist, legt das ControlCenter ueber
   `POST /api/setup` (ohne Anmeldung) das erste Admin-Konto an. Jede Route bekommt den Benutzer aus `requireUser()`; ControlCenter-Routen verlangen
   `requireAdmin()`, fuer welches Wahllokal ein Wahlvorstand erfassen darf, entscheidet
   `wahllokalErlaubt()`. Neue Routen muessen das ebenfalls tun.
 - `server/schema.sql` wird an Semikolons zerlegt: keine Semikolons in Kommentaren oder Texten.
+  Neue Spalten fuer bestehende Datenbanken kommen zusaetzlich als `server/migration-*.sql`
+  (`ADD COLUMN IF NOT EXISTS`, mehrfach ausfuehrbar); beim Hoster vor dem Deploy einspielen.
 - Belege werden einzeln per `PUT /api/bilder/{sha256}` hochgeladen, der Stapel verweist nur per Hash
   darauf. Nicht wieder Base64 in den Stapel packen: das sprengt das PHP-Speicherlimit.
 - Lokal laeuft alles im eigenen Compose-Stack (`compose.yaml`: `wahlassistent`, `db`, `phpmyadmin`),

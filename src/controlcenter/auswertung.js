@@ -172,22 +172,36 @@ export const toErgebnisCsv = ({ gesamt, wahllokale }) => {
  * Wahllokale fuer die Registrierung aus CSV: Nummer;Name (auch Komma oder Tab).
  * Eine Kopfzeile mit Nummer und Name wird erkannt.
  */
+/** Nicht leere CSV-Zeilen als Felder; Trenner je Zeile Semikolon, Tab oder Komma. */
+const csvZeilen = text => text.split(/\r?\n/).flatMap((line, index) => {
+  if (!line.trim()) return [];
+  const trenner = [';', '\t', ','].find(zeichen => line.includes(zeichen)) ?? ';';
+  return [{ zeile: index + 1, felder: line.split(trenner).map(value => value.trim().replace(/^"(.*)"$/, '$1')) }];
+});
+
+/** Import der Wahllokale: Nummer; Name; Wahlvorsteher; E-Mail - die letzten beiden freiwillig. */
 export const parseWahllokalCsv = text => {
   const wahllokale = [];
   const fehler = [];
   const nummern = new Set();
-  text.split(/\r?\n/).forEach((line, index) => {
-    if (!line.trim()) return;
-    const trenner = [';', '\t', ','].find(zeichen => line.includes(zeichen)) ?? ';';
-    const [nummer = '', name = ''] = line.split(trenner).map(value => value.trim().replace(/^"(.*)"$/, '$1'));
+  csvZeilen(text).forEach(({ zeile, felder: [nummer = '', name = '', vorsteher = '', email = ''] }) => {
     if (!wahllokale.length && nummer.toLowerCase() === 'nummer' && name.toLowerCase() === 'name') return;
-    const zeile = index + 1;
     if (!nummer || !name) fehler.push(`Zeile ${zeile}: Nummer und Name fehlen.`);
+    else if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fehler.push(`Zeile ${zeile}: ${email} ist keine E-Mail-Adresse.`);
     else if (nummern.has(nummer)) fehler.push(`Zeile ${zeile}: Wahllokal ${nummer} steht doppelt in der Datei.`);
     else {
       nummern.add(nummer);
-      wahllokale.push({ nummer, name });
+      wahllokale.push({ nummer, name, vorsteher, email });
     }
   });
   return { wahllokale, fehler };
+};
+
+
+/** Stand des Links eines Wahllokals, wie ihn die Verwaltung zeigt. */
+export const getZugangText = ({ email, aktiv, gesendet, beendet }) => {
+  if (beendet) return `Auszählung beendet ${formatZeitpunkt(beendet)}`;
+  if (aktiv) return `Link gesendet ${formatZeitpunkt(gesendet)}`;
+  if (gesendet) return 'Link gesperrt';
+  return email ? 'Link noch nicht gesendet' : 'Keine E-Mail-Adresse';
 };

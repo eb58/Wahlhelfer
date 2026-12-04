@@ -28,7 +28,7 @@ final class StimmzettelmeldungTest extends DatabaseTestCase
             $this->assertSame(400, $this->request('PUT', '/api/wahllokale/12101/stimmzettelzahl', ['erwartet' => $value])->statusCode);
     }
 
-    public function testOhneMeldungKeinStapelUndNachBeginnKeineAenderung(): void
+    public function testOhneMeldungKeinStapelKorrekturBisZumEnde(): void
     {
         $lokal = registerWahllokal(['nummer' => '12101', 'name' => 'Schule']);
         $stapel = $this->stapel($lokal, [$this->zettel()]);
@@ -36,7 +36,9 @@ final class StimmzettelmeldungTest extends DatabaseTestCase
         meldeStimmzettelzahl($this->admin, '12101', 423);
         receiveStapel($this->admin, $stapel);
         $this->assertSame(423, meldeStimmzettelzahl($this->admin, '12101', 423)['erwartet']);
-        $this->assertApiError(409, '/bereits begonnen/', fn() => meldeStimmzettelzahl($this->admin, '12101', 424));
-        $this->assertSame(423, (int) query("SELECT erwartet FROM wahllokal WHERE nummer = '12101'")[0]['erwartet']);
+        $this->assertSame(424, meldeStimmzettelzahl($this->admin, '12101', 424)['erwartet'], 'Korrektur nach Beginn');
+        beendeAuszaehlung($this->admin, '12101');
+        $this->assertApiError(409, '/beendet/', fn() => meldeStimmzettelzahl($this->admin, '12101', 425));
+        $this->assertSame(424, (int) query("SELECT erwartet FROM wahllokal WHERE nummer = '12101'")[0]['erwartet']);
     }
 }

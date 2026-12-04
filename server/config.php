@@ -17,6 +17,13 @@ $config = [
     // Leer = aus configuration.js im App-Ordner ablesen, wie im Browser.
     'kalibrierung' => $env('WAHL_KALIBRIERUNG'),
     'gebiet' => $env('WAHL_GEBIET'),
+    // Absender der Links an die Wahlvorsteher (PHP mail()); beim Hoster ein Postfach dieser Domain.
+    'mail_from' => $env('WAHL_MAIL_FROM'),
+    'mail_from_name' => $env('WAHL_MAIL_FROM_NAME', 'Wahlamt'),
+    // Nur lokal: Mails als Dateien in diesen Ordner schreiben statt sie zu versenden.
+    'mail_outbox' => $env('WAHL_MAIL_OUTBOX'),
+    // Adresse der App fuer die Links; leer = aus der Anfrage abgeleitet.
+    'app_url' => $env('WAHL_APP_URL'),
 ];
 
 $localConfig = __DIR__ . '/config.local.php';

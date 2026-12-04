@@ -154,12 +154,17 @@ dem **Erfassungsplatz** (`src/erfassungsplatz/`) für die Wahlhelfer im Wahlloka
 `src/api/` mit der PHP-API in `server/`.
 
 Im ControlCenter unter *Verwaltung* zuerst die Wahllokale registrieren – einzeln oder als CSV (`Nummer;Name`). Zunächst sortieren die Wahlhelfer alle Stimmzettel in Stapel und zählen sie. Erst danach trägt der Wahlvorsteher die ermittelte Gesamtzahl als `erwartet` am Erfassungsplatz ein und meldet sie an das ControlCenter. Anschließend beginnt die Erfassung der einzelnen Stapel. `erwartet` ist die tatsächlich vorab gezählte Gesamtzahl, keine Schätzung. Jedes Wahllokal
-bekommt einen eigenen Link, z. B. `…/erfassungsplatz/?wahllokal=12518` – als Link oder QR-Code für die Wahlhelfer
-vor Ort. Am Erfassungsplatz wird kein Wahllokal ausgewählt; ohne Wahllokal im Link wird nicht
-erfasst. Nach der Anmeldung nur die Stapelgröße eintragen (Standard: 20), dann jede Aufnahme
+bekommt einen eigenen Link mit einer geheimen Kennung, `…/erfassungsplatz/#zugang=<kennung>`. Der Link ist der
+Zugang: wer ihn öffnet, erfasst für dieses Wahllokal, ohne Konto und ohne Anmeldung. Dazu unter *Verwaltung*
+die Wahlvorsteher mit E-Mail eintragen (einzeln in der Tabelle oder als CSV `Nummer;Wahlvorsteher;E-Mail`) und
+am Wahlabend „Links an alle senden“ drücken – jedes Wahllokal mit E-Mail, das noch keinen Link hat, bekommt
+seinen per E-Mail. Ein Link gilt ab dem Versand; „Neu senden“ ersetzt ihn, „Sperren“ macht ihn ungültig.
+Am Erfassungsplatz wird kein Wahllokal ausgewählt. Nur die Stapelgröße eintragen (Standard: 20), dann jede Aufnahme
 prüfen und zum Stapel hinzufügen. Bei vollständigem Stapel den leeren Eingangsstapel bestätigen und übertragen. Bei
 Fehlern bleiben die Daten erhalten; derselbe Stapel kann ohne zusätzliche Zählung erneut
-gesendet werden. Ein Browserprofil bearbeitet jeweils einen aktiven Stapel.
+gesendet werden. Ein Browserprofil bearbeitet jeweils einen aktiven Stapel. Zwischen den Stapeln lässt sich
+die gemeldete Stimmzettelzahl korrigieren. Zum Schluss beendet der Wahlvorstand die Auszählung: danach nimmt
+der Server für das Wahllokal nichts mehr an, und der Link gilt nicht mehr (ein neu gesendeter Link öffnet es wieder).
 
 Am Seitenende zeigt der Erfassungsplatz den Monitor des Wahllokals: Status,
 erfasste von gemeldeten Zetteln, Stapel und Prüffälle über alle Erfassungsplätze, Aktualisierung
@@ -175,7 +180,7 @@ rechts die Ansichten, alle 15 Sekunden aktualisiert.
 | Ergebnisse | vorläufiges Ergebnis je Stimme, Tabelle Wahllokal × Wahlvorschlag mit Summenzeile, CSV-Export |
 | Prüffälle | alle Zettel mit leerer, mehrfacher oder unklarer Stimme, mit Beleg |
 | Eingänge | alle Stapel, neueste zuerst, mit Konto |
-| Verwaltung | Wahllokale registrieren und als CSV importieren |
+| Verwaltung | Wahlvorsteher mit E-Mail pflegen und importieren, Links senden, neu senden und sperren; Wahllokale registrieren und als CSV importieren |
 
 Die Tabellen sind AG Grid (wie in der Mitgliederverwaltung). Belege eines Stapels und die
 Prüffälle lädt das ControlCenter erst, wenn sie angezeigt werden. Beide Seiten zeigen ohne Anmeldung nur das
@@ -204,10 +209,13 @@ JPEG; die API nimmt bis 20 MB je Beleg an, auch ältere PNG- und PDF-Belege blei
    `-SkipUpload` entsteht nur das Paket unter `.deploy/`. `bilder/` beim Hoster bleibt dabei
    unangetastet.
 3. Die DB-Zugangsdaten stehen als `STRATO_DB_HOST`, `STRATO_DB_NAME`, `STRATO_DB_USER` und
-   `STRATO_DB_PASSWORD` in der `.env` (siehe `.env.example`). Daraus erzeugt das Deploy jedes Mal
-   `php-api/config.local.php`. Ohne diese Einträge bleibt die Datei beim Hoster, wie sie ist.
+   `STRATO_DB_PASSWORD` in der `.env` (siehe `.env.example`), der Absender der Links an die
+   Wahlvorsteher als `STRATO_MAIL_FROM` (ein Postfach der eigenen Domain; versendet wird mit PHP
+   `mail()`). Daraus erzeugt das Deploy jedes Mal `php-api/config.local.php`. Ohne diese Einträge bleibt die Datei beim Hoster, wie sie ist.
 4. Gleich danach `https://<domain>/<app>/controlcenter/` aufrufen und dort das erste
-   Admin-Konto anlegen. Die Tabellen entstehen dabei gleich mit.
+   Admin-Konto anlegen. Die Tabellen entstehen dabei gleich mit. Bei einer schon bestehenden
+   Datenbank einmal `php-api/migration-zugang.sql` einspielen (Spalten für Wahlvorsteher, Links und
+   das Ende der Auszählung; mehrfach ausführbar).
    Die Wahllokale per SSH im Ordner `php-api/` einspielen:
    `php -q -d register_argc_argv=1 import-wahllokale.php` (liest das Gebiet der eingestellten Wahl).
 5. Prüfen:
@@ -300,8 +308,10 @@ Der Wahl-Hash muss in Browser und PHP byteweise gleich sein; `test/wahl.test.js`
 `test/php/WahlTest.php` prüfen dieselben Werte.
 
 `npm run test:e2e` spielt den ganzen Weg im Browser durch (Playwright mit dem installierten Chrome):
-Admin registriert ein Wahllokal, ein Wahlvorstand erfasst am simulierten Smartphone einen Stapel aus
-zwei echten Fotos und sendet ihn, das ControlCenter zeigt ihn in allen Ansichten samt Beleg. Keine
+Admin registriert ein Wahllokal und schickt dem Wahlvorsteher seinen Link (der Stack legt die Mail als Datei
+ab), der Wahlvorstand öffnet ihn ohne Anmeldung, erfasst am simulierten Smartphone einen Stapel aus
+zwei echten Fotos und sendet ihn, das ControlCenter zeigt ihn in allen Ansichten samt Beleg. Zum Schluss
+korrigiert er die Stimmzettelzahl, beendet die Auszählung, und der Link gilt nicht mehr. Keine
 Seite darf dabei Fehler in die Konsole schreiben. Der Test baut die Anwendung und fährt einen eigenen
 Docker-Stack auf Port 3100 hoch (`test/e2e/compose.yaml`, Daten nur auf tmpfs), der danach wieder
 verschwindet – die lokalen Daten bleiben unberührt. Dauer rund 20 Sekunden, deshalb nicht im

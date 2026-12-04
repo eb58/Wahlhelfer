@@ -125,7 +125,7 @@ final class AnmeldungTest extends DatabaseTestCase
         [$vorstand, $token] = $this->konto('wahlvorstand', '518');
         $this->anmelden($token);
 
-        $leer = ['zettel' => 0, 'prueffaelle' => 0, 'stapel' => 0, 'letzterEingang' => null];
+        $leer = ['zettel' => 0, 'prueffaelle' => 0, 'stapel' => 0, 'letzterEingang' => null, 'beendet' => null];
         $this->assertSame([$lokal518 + $leer], $this->request('GET', '/api/wahllokale')->payload['wahllokale']);
         $this->assertSame(403, $this->request('POST', '/api/wahllokale', ['nummer' => '520', 'name' => 'Neu', 'erwartet' => 5])->statusCode);
         $other = $this->request('POST', '/api/stapel', $this->stapel($lokal519, [$this->zettel()]));

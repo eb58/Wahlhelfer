@@ -1,12 +1,14 @@
 /**
  * Der ganze Weg einmal durch, mit der eingestellten BVV-Wahl: Admin legt auf der leeren Datenbank sein Konto und das
- * Wahllokal an, der Wahlvorstand erfasst am Smartphone einen Stapel aus zwei eindeutigen Fotos, verwirft dabei ein quer
- * gespeichertes und eines mit zwei Kreuzen und sendet den Stapel; das ControlCenter zeigt ihn in allen Ansichten.
+ * Wahllokal an und schickt dem Wahlvorsteher seinen Link. Der Wahlvorstand oeffnet ihn am Smartphone (ohne Anmeldung),
+ * erfasst einen Stapel aus zwei eindeutigen Fotos, verwirft dabei ein quer gespeichertes und eines mit zwei Kreuzen und
+ * sendet den Stapel; das ControlCenter zeigt ihn in allen Ansichten. Zum Schluss beendet der Wahlvorstand die
+ * Auszaehlung, danach gilt der Link nicht mehr.
  * Keine Seite darf dabei Fehler in die Konsole schreiben.
  */
 import { test, expect, devices } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { KONTEN, PASSWORT, STARTPASSWORT, WAHLLOKAL, createWahlvorstand } from './stack.js';
+import { KONTEN, PASSWORT, WAHLLOKAL, readMails } from './stack.js';
 
 // Die synthetischen Fotos der BVV-Wahl (scripts/erzeugeSynthetischeFotos.js).
 const foto = datei => fileURLToPath(new URL(`../../Wahlen/bvv-reinickendorf-2026/testdaten/synthetisch/${datei}`, import.meta.url));
@@ -22,17 +24,6 @@ const sammleKonsolenfehler = page => {
   // Die Konsole nennt bei Ladefehlern keine Adresse - die Antwort schon.
   page.on('response', response => { if (response.status() >= 400) fehler.push(`${response.status()} ${response.url()}`); });
   return fehler;
-};
-
-/** Erste Anmeldung mit Startpasswort, danach der Pflicht-Passwortwechsel. */
-const anmelden = async (page, username) => {
-  await page.locator('#anmeldeForm [name=username]').fill(username);
-  await page.locator('#anmeldeForm [name=password]').fill(STARTPASSWORT);
-  await page.locator('#anmeldeForm button').click();
-  await page.locator('#passwortForm [name=currentPassword]').fill(STARTPASSWORT);
-  await page.locator('#passwortForm [name=newPassword]').fill(PASSWORT);
-  await page.locator('#passwortForm button').click();
-  await expect(page.locator('body[data-angemeldet]')).toBeAttached();
 };
 
 const zeilen = page => page.locator('.ag-center-cols-container .ag-row');
@@ -59,6 +50,8 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
     await admin.goto('controlcenter/#verwaltung');
     await admin.locator('form.formular [name=nummer]').fill(WAHLLOKAL);
     await admin.locator('form.formular [name=name]').fill('E2E-Wahllokal');
+    await admin.locator('form.formular [name=vorsteher]').fill('Erika Muster');
+    await admin.locator('form.formular [name=email]').fill('erika@example.com');
     await admin.getByRole('button', { name: 'Wahllokal registrieren' }).click();
     await expect(admin.getByText(`Wahllokal ${WAHLLOKAL} registriert.`)).toBeVisible();
     // Ein zweites in einem anderen Wahlkreis (Reinickendorf 6), damit das Dashboard ein Gesamt hat.
@@ -66,12 +59,26 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
     await admin.locator('form.formular [name=name]').fill('E2E-Zweitlokal');
     await admin.getByRole('button', { name: 'Wahllokal registrieren' }).click();
     await expect(admin.getByText('Wahllokal 12601 registriert.')).toBeVisible();
-    createWahlvorstand();
+  });
+
+  let link;
+  await test.step('Admin schickt dem Wahlvorsteher seinen Link', async () => {
+    const panel = admin.locator('.wahlvorsteher');
+    await expect(panel.locator('.ag-row').filter({ hasText: 'E2E-Wahllokal' })).toContainText('Link noch nicht gesendet');
+    admin.once('dialog', dialog => dialog.accept());
+    await panel.getByRole('button', { name: 'Links an alle senden (1 offen)' }).click();
+    await expect(panel).toContainText('1 Links gesendet.');
+    await expect(panel.locator('.ag-row').filter({ hasText: 'E2E-Wahllokal' })).toContainText('Link gesendet');
+    const mail = readMails();
+    expect(mail).toContain('To: erika@example.com');
+    link = mail.match(/http\S+#zugang=[a-f0-9]{64}/)[0];
   });
 
   await test.step('Wahlvorstand erfasst und sendet einen Stapel', async () => {
-    await vorstand.goto(`erfassungsplatz/?wahllokal=${WAHLLOKAL}`);
-    await anmelden(vorstand, KONTEN.wahlvorstand);
+    // Der Link ist der Zugang: keine Anmeldung, das Wahllokal gehoert zur Kennung.
+    await vorstand.goto(link);
+    await expect(vorstand.locator('body[data-angemeldet]')).toBeAttached();
+    await expect(vorstand.locator('#kopfTitel')).toHaveText(`Wahllokal ${WAHLLOKAL}`);
     await expect(vorstand.locator('#stapelStart')).toBeDisabled();
     await vorstand.locator('#stimmzettelzahl').fill('2');
     await vorstand.locator('#meldungSenden').click();
@@ -110,6 +117,18 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
     await vorstand.locator('#stapelSenden').click();
     await expect(vorstand.locator('#stapelStatus')).toContainText('vom Server gespeichert');
     await expect(vorstand.locator('#monitor')).toContainText('2 von 2 Stimmzetteln');
+
+    // Die gemeldete Zahl laesst sich auch nach Beginn korrigieren.
+    await vorstand.locator('#korrekturKnopf').click();
+    await vorstand.locator('#stimmzettelzahl').fill('3');
+    await vorstand.locator('#meldungSenden').click();
+    await expect(vorstand.locator('#monitor')).toContainText('2 von 3 Stimmzetteln');
+    await vorstand.locator('#korrekturKnopf').click();
+    await expect(vorstand.locator('#stimmzettelzahl')).toHaveValue('3');
+    await vorstand.locator('#stimmzettelzahl').fill('2');
+    await vorstand.locator('#meldungSenden').click();
+    await expect(vorstand.locator('#monitor')).toContainText('2 von 2 Stimmzetteln');
+    await expect(vorstand.locator('#stapelStart')).toBeEnabled();
   });
 
   await test.step('Dashboard zeigt den Eingang', async () => {
@@ -142,8 +161,10 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
     await expect(admin.locator('.dashboard__inhalt > div:first-child .metriken')).toContainText('2 gemeldet');
     await expect(admin.locator('.wahllokal-detail .detail-zahlen')).toContainText('2 / 2');
     await zeilen(admin).first().click();
-    await expect(zeilen(admin)).toHaveCount(3); // der Stapel und seine zwei Belege
-    await admin.getByRole('button', { name: 'Beleg', exact: true }).first().click();
+    const kacheln = admin.locator('.beleg-matrix .beleg-kachel');
+    await expect(kacheln).toHaveCount(2); // die zwei Belege des Stapels als Bildermatrix
+    await expect.poll(() => kacheln.first().locator('img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+    await kacheln.first().click();
     const beleg = admin.locator('dialog.beleg-dialog img').first();
     await expect(beleg).toBeVisible();
     await expect.poll(() => beleg.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
@@ -172,6 +193,19 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
     await expect(admin.getByText('0 Prüffälle in 0 Wahllokalen')).toBeVisible();
     await admin.goto('controlcenter/#eingaenge');
     await expect(zeilen(admin)).toHaveCount(1);
+  });
+
+  await test.step('Wahlvorstand beendet die Auszählung, danach gilt der Link nicht mehr', async () => {
+    vorstand.once('dialog', dialog => dialog.accept());
+    await vorstand.locator('#beendenKnopf').click();
+    await expect(vorstand.locator('#abschlussStatus')).toContainText(`Die Auszählung von Wahllokal ${WAHLLOKAL} ist beendet.`);
+    await expect(vorstand.locator('#stapelBereich')).toBeHidden();
+    await admin.goto('controlcenter/#verwaltung');
+    await expect(admin.locator('.wahlvorsteher .ag-row').filter({ hasText: 'E2E-Wahllokal' })).toContainText('Auszählung beendet');
+    // Eigener Kontext: die Abweisung (401) gehoert hier dazu und soll nicht als Konsolenfehler zaehlen.
+    const spaeter = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage();
+    await spaeter.goto(link);
+    await expect(spaeter.locator('#anmeldeStatus')).toContainText('Dieser Link gilt nicht mehr');
   });
 
   expect(adminFehler, 'Konsolenfehler im ControlCenter').toEqual([]);

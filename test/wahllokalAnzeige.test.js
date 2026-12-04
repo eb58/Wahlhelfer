@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { getWahllokalStatus } from '../src/api/wahllokalAnzeige.js';
-import { findWahllokal, getFortschritt } from '../src/erfassungsplatz/wahllokal.js';
+import { findWahllokal, getBeendenFrage, getFortschritt } from '../src/erfassungsplatz/wahllokal.js';
 
 const readPage = name => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8');
 
@@ -34,4 +34,10 @@ test('Das Wahllokal kommt aus dem Link; ohne oder mit fremder Nummer wird nicht 
   assert.equal(findWahllokal(wahllokale, '519'), wahllokale[1]);
   assert.throws(() => findWahllokal(wahllokale, null), /Im Link fehlt das Wahllokal/);
   assert.throws(() => findWahllokal(wahllokale, '520'), /nicht registriert oder für dieses Konto nicht freigegeben/);
+});
+
+test('Vor dem Ende der Auszaehlung sagt die Rueckfrage, ob die gemeldete Zahl erreicht ist', () => {
+  assert.match(getBeendenFrage({ zettel: 500, erwartet: 500, prueffaelle: 0 }), /^Alle 500 Stimmzettel sind erfasst\. Auszählung jetzt beenden\? Danach gilt der Link nicht mehr/);
+  assert.match(getBeendenFrage({ zettel: 480, erwartet: 500, prueffaelle: 3 }), /^Erst 480 von 500 Stimmzetteln sind erfasst\. 3 Zettel mit Prüfbedarf\./);
+  assert.match(getBeendenFrage({ zettel: 501, erwartet: 500, prueffaelle: 0 }), /^501 Stimmzettel erfasst, gemeldet waren nur 500\./);
 });

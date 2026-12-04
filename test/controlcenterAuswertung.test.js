@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   formatProzent, formatSeit, getAnteile, getEingaenge, getHandlungsbedarf, getKennzahlen,
-  filterWahlkreis, getStatusArt, getWahlkreise, getWahlName, getWahlTitel, getWertungText, parseRoute, parseWahllokalCsv, toErgebnisCsv,
+  filterWahlkreis, getStatusArt, getWahlkreise, getWahlName, getWahlTitel, getWertungText, parseRoute, parseWahllokalCsv, getZugangText, toErgebnisCsv,
 } from '../src/controlcenter/auswertung.js';
 
 const stimme = (name, anzahlen) => ({
@@ -140,10 +140,29 @@ test('CSV-Export enthält je Wahllokal eine Zeile und die Gesamtsumme', () => {
 
 test('CSV-Import erkennt Kopfzeile und Trenner und meldet fehlerhafte Zeilen', () => {
   const { wahllokale, fehler } = parseWahllokalCsv('Nummer;Name\n001;Rathaus\n\n002,\n003\tKita\n001;Doppelt\n;Ohne Nummer\n');
-  assert.deepEqual(wahllokale, [{ nummer: '001', name: 'Rathaus' }, { nummer: '003', name: 'Kita' }]);
+  assert.deepEqual(wahllokale, [{ nummer: '001', name: 'Rathaus', vorsteher: '', email: '' }, { nummer: '003', name: 'Kita', vorsteher: '', email: '' }]);
   assert.deepEqual(fehler, [
     'Zeile 4: Nummer und Name fehlen.',
     'Zeile 6: Wahllokal 001 steht doppelt in der Datei.',
     'Zeile 7: Nummer und Name fehlen.',
   ]);
+});
+
+test('CSV-Import nimmt Wahlvorsteher und E-Mail mit, beide freiwillig', () => {
+  const { wahllokale, fehler } = parseWahllokalCsv('Nummer;Name;Wahlvorsteher;E-Mail\n12518;Schule;Erika Muster;erika@example.com\n12519;Kita;;max@example.com\n12520;Rathaus\n12521;Halle;X;kaputt\n');
+  assert.deepEqual(wahllokale, [
+    { nummer: '12518', name: 'Schule', vorsteher: 'Erika Muster', email: 'erika@example.com' },
+    { nummer: '12519', name: 'Kita', vorsteher: '', email: 'max@example.com' },
+    { nummer: '12520', name: 'Rathaus', vorsteher: '', email: '' },
+  ]);
+  assert.deepEqual(fehler, ['Zeile 5: kaputt ist keine E-Mail-Adresse.']);
+});
+
+test('Stand des Links: beendet vor gesendet vor gesperrt', () => {
+  const zeit = '2026-09-20T16:00:00+00:00';
+  assert.match(getZugangText({ email: 'a@b.de', aktiv: false, gesendet: zeit, beendet: zeit }), /^Auszählung beendet 20\.09\.26/);
+  assert.match(getZugangText({ email: 'a@b.de', aktiv: true, gesendet: zeit, beendet: null }), /^Link gesendet 20\.09\.26/);
+  assert.equal(getZugangText({ email: 'a@b.de', aktiv: false, gesendet: zeit, beendet: null }), 'Link gesperrt');
+  assert.equal(getZugangText({ email: 'a@b.de', aktiv: false, gesendet: null, beendet: null }), 'Link noch nicht gesendet');
+  assert.equal(getZugangText({ email: null, aktiv: false, gesendet: null, beendet: null }), 'Keine E-Mail-Adresse');
 });

@@ -2,14 +2,15 @@
  * Die Ansichten des ControlCenters. Jede wird beim Aufruf einmal aufgebaut (Werkzeuge, Tabellen)
  * und bekommt mit update(data) jede neue Antwort von GET /api/ergebnisse; destroy() raeumt auf.
  */
-import { api } from '../api/serverApi.js';
+import { api, loadBild } from '../api/serverApi.js';
 import { getWahllokalStatus } from '../api/wahllokalAnzeige.js';
 import {
   STATUS, filterWahlkreis, formatProzent, formatSeit, formatZahl, formatZeitpunkt, getEingaenge, getHandlungsbedarf, getKennzahlen,
-  getLetzterEingang, getStatusArt, getWahlkreise, getWahlName, getWahlTitel, getWertungText, parseWahllokalCsv, toErgebnisCsv,
+  getLetzterEingang, getStatusArt, getWahlkreise, getWahlName, getWahlTitel, getWertungText, getZugangText, parseWahllokalCsv,
+  toErgebnisCsv,
 } from './auswertung.js';
 import { anteilListe, download, fortschritt, h, metrik, panel, statusBadge, stimmZaehler, zellenKnopf } from './bausteine.js';
-import { createTabelle } from './tabellen.js';
+import { createTabelle, isGefiltert } from './tabellen.js';
 
 const wahllokalHref = nummer => `#dashboard/${encodeURIComponent(nummer)}`;
 const zuWahllokal = nummer => { globalThis.location.hash = wahllokalHref(nummer); };
@@ -18,10 +19,30 @@ const nummerVergleich = (a, b) => String(a).localeCompare(String(b), 'de-DE', { 
 const nummerSpalte = { field: 'nummer', headerName: 'Nr.', width: 100, comparator: nummerVergleich, pinned: 'left' };
 const zahlSpalte = (field, headerName) => ({ field, headerName, filter: 'agNumberColumnFilter', width: 120, valueFormatter: ({ value }) => formatZahl(value ?? 0) });
 const kurzeKennung = ({ value }) => value.slice(0, 8);
-const suchfeld = (tabelle, text) => h('input', {
-  class: 'suche', type: 'search', placeholder: text, 'aria-label': text,
-  oninput: event => tabelle.setGridOption('quickFilterText', event.target.value),
-});
+/**
+ * Suchfeld ueber alle Spalten und "Filter löschen" fuer Suche und alle Spaltenfilter (wie in der
+ * Mitgliederverwaltung); der Knopf erscheint nur, wenn etwas gefiltert ist. `istAktiv`/`zuruecksetzen`
+ * nehmen eigene Filter der Ansicht dazu (Status-Chips).
+ */
+const suchfeld = (tabelle, text, { istAktiv = () => false, zuruecksetzen = () => {} } = {}) => {
+  const sync = () => { loeschen.hidden = !isGefiltert(tabelle) && !istAktiv(); };
+  const eingabe = h('input', {
+    class: 'suche', type: 'search', placeholder: text, 'aria-label': text,
+    oninput: () => { tabelle.setGridOption('quickFilterText', eingabe.value); sync(); },
+  });
+  const loeschen = h('button', {
+    class: 'knopf knopf--klein knopf--filter', type: 'button', hidden: true, title: 'Suche und alle Filter löschen',
+    onclick: () => {
+      eingabe.value = '';
+      zuruecksetzen();
+      tabelle.updateGridOptions({ quickFilterText: '' });
+      tabelle.setFilterModel(null);
+      tabelle.onFilterChanged();
+    },
+  }, '× Filter löschen');
+  tabelle.addEventListener('filterChanged', sync);
+  return [eingabe, loeschen];
+};
 
 /** Je Stimme eine Spalte mit der lesbaren Wertung; Prueffaelle farbig hervorgehoben. */
 const wertungSpalten = stimmen => stimmen.map(definition => {
@@ -237,7 +258,8 @@ const wahllokale = ({ inhalt, werkzeuge, state }) => {
   }, h('span', { class: 'punkt' }), text, h('span', { class: 'chip__zahl' })));
   const markChips = () => chips.forEach(chip => chip.setAttribute('aria-pressed', String(chip.dataset.art === state.statusFilter)));
   markChips();
-  werkzeuge.append(suchfeld(tabelle, 'Nummer oder Name suchen'), h('div', { class: 'chips' }, chips));
+  werkzeuge.append(...suchfeld(tabelle, 'Nummer oder Name suchen', { istAktiv: () => !!state.statusFilter, zuruecksetzen: () => { state.statusFilter = ''; markChips(); } }),
+    h('div', { class: 'chips' }, chips));
   inhalt.append(element);
   return {
     titel: 'Wahllokale',
@@ -260,7 +282,26 @@ const wahllokalDetail = ({ state, showFehler, setTitel, zeigeBeleg }, nummer) =>
   const stapelElement = h('div', { class: 'stapel-tabelle' });
   const stapelDetail = h('div');
   let gewaehlt;
-  let belegTabelle;
+  let bildUrls = [];
+  const freeBilder = () => { bildUrls.forEach(url => URL.revokeObjectURL(url)); bildUrls = []; };
+  /** Ein Vorschaubild je Beleg mit Nr. und Wertung; Klick oeffnet den Beleg gross. */
+  const belegKachel = (beleg, nr, stimmen) => {
+    const bild = h('img', { alt: `Beleg ${nr}`, loading: 'lazy' });
+    loadBild(beleg.id).then(blob => {
+      if (!stapelDetail.contains(bild)) return; // inzwischen ein anderer Stapel gewaehlt
+      const url = URL.createObjectURL(blob);
+      bildUrls.push(url);
+      bild.src = url;
+    }).catch(() => bild.replaceWith(h('span', { class: 'beleg-kachel__fehlt' }, 'Bild fehlt')));
+    const pruefen = beleg.stimmen.some(stimme => stimme.status !== 'gueltig');
+    return h('button', { class: `beleg-kachel${pruefen ? ' beleg-kachel--pruefen' : ''}`, type: 'button', onclick: () => zeigeBeleg(beleg) },
+      bild,
+      h('span', { class: 'beleg-kachel__text' }, h('strong', {}, `${nr}`), ' ',
+        stimmen.map(definition => {
+          const stimme = beleg.stimmen.find(row => row.id === definition.id);
+          return stimme ? getWertungText(stimme, definition) : '–';
+        }).join(' · ')));
+  };
   const zeigeStapel = async id => {
     gewaehlt = id;
     try {
@@ -269,25 +310,14 @@ const wahllokalDetail = ({ state, showFehler, setTitel, zeigeBeleg }, nummer) =>
     // Stapel aendern sich nach dem Eingang nicht mehr: einmal geladen, bleibt der Cache gueltig.
     if (gewaehlt !== id) return;
     const stapel = state.stapelCache.get(id);
-    const element = h('div');
-    belegTabelle?.destroy();
+    freeBilder();
     stapelDetail.replaceChildren(panel(`Stapel ${id.slice(0, 8)} · ${formatZeitpunkt(stapel.eingang)}`,
       h('p', { class: 'zaehler' }, `${stapel.zettel} von ${stapel.soll} Zetteln · ${stapel.prueffaelle} Prüffälle · Konto ${stapel.erfasstVon ?? '–'}`),
-      element));
-    belegTabelle = createTabelle(element, {
-      domLayout: 'autoHeight', rowClass: 'klickbar', getRowId: ({ data }) => data.id,
-      rowData: stapel.belege.map((beleg, index) => ({ ...beleg, nr: index + 1 })),
-      onRowClicked: ({ data }) => zeigeBeleg(data),
-      columnDefs: [
-        { field: 'nr', headerName: 'Nr.', width: 80 },
-        ...wertungSpalten(state.data.gesamt.stimmen),
-        { colId: 'beleg', headerName: '', width: 110, sortable: false, filter: false, cellRenderer: zellenKnopf('Beleg', zeigeBeleg) },
-      ],
-    });
+      h('div', { class: 'beleg-matrix' }, stapel.belege.map((beleg, index) => belegKachel(beleg, index + 1, state.data.gesamt.stimmen)))));
     stapelDetail.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   const stapelTabelle = createTabelle(stapelElement, {
-    rowClass: 'klickbar', getRowId: ({ data }) => data.id,
+    rowClass: 'klickbar', getRowId: ({ data }) => data.id, defaultColDef: { floatingFilter: false },
     onRowClicked: ({ data }) => zeigeStapel(data.id),
     columnDefs: [
       // Schmal genug fuer die halbe Breite neben den Stimmen.
@@ -322,7 +352,7 @@ const wahllokalDetail = ({ state, showFehler, setTitel, zeigeBeleg }, nummer) =>
       ergebnis.replaceChildren(...lokal.stimmen.map(stimme => panel(`${stimme.name} – vorläufig`, stimmZaehler(stimme), anteilListe(stimme))), stapelPanel);
       stapelTabelle.setGridOption('rowData', lokal.stapel);
     },
-    destroy: () => { stapelTabelle.destroy(); belegTabelle?.destroy(); },
+    destroy: () => { stapelTabelle.destroy(); freeBilder(); },
   };
 };
 
@@ -356,8 +386,10 @@ const ergebnisse = ({ inhalt, werkzeuge, state }) => {
     ];
   };
   const exportCsv = () => download(`ergebnisse-${new Date().toISOString().slice(0, 10)}.csv`, `﻿${toErgebnisCsv(state.data)}`, 'text/csv;charset=utf-8');
-  werkzeuge.append(auswahl, suchfeld(tabelle, 'Wahllokal suchen'), h('button', { class: 'knopf knopf--klein', type: 'button', onclick: exportCsv }, 'CSV-Export'));
-  inhalt.append(balken, panel('Ergebnis je Wahllokal', h('p', { class: 'hinweis' }, 'Zeile anklicken für das Wahllokal; die letzte Zeile ist die Summe aller Wahllokale.'), element));
+  werkzeuge.append(auswahl, ...suchfeld(tabelle, 'Wahllokal suchen'), h('button', { class: 'knopf knopf--klein', type: 'button', onclick: exportCsv }, 'CSV-Export'));
+  // Auf breiten Bildschirmen nebeneinander (styles.css): die Seite scrollt nicht, nur die Tabelle.
+  inhalt.append(h('div', { class: 'ergebnisse' }, balken,
+    panel('Ergebnis je Wahllokal', h('p', { class: 'hinweis' }, 'Zeile anklicken für das Wahllokal; die letzte Zeile ist die Summe aller Wahllokale.'), element)));
   const view = {
     titel: 'Ergebnisse',
     update: data => {
@@ -391,7 +423,7 @@ const prueffaelle = ({ inhalt, werkzeuge, showFehler, zeigeBeleg }) => {
   let aktiv = true;
   let namen = new Map();
   const tabelle = createTabelle(element, { getRowId: ({ data }) => data.id, rowClass: 'klickbar', onRowClicked: ({ data }) => zeigeBeleg(data), loading: true });
-  werkzeuge.append(suchfeld(tabelle, 'Wahllokal, Wertung … suchen'));
+  werkzeuge.append(...suchfeld(tabelle, 'Wahllokal, Wertung … suchen'));
   inhalt.append(panel(null,
     h('p', { class: 'hinweis' }, 'Zettel mit leerer, mehrfacher oder unklarer Stimme. Darüber entscheidet der Wahlvorstand am Papierzettel; eine Entscheidung lässt sich hier noch nicht erfassen.'),
     info, element));
@@ -437,7 +469,7 @@ const eingaenge = ({ inhalt, werkzeuge }) => {
       { field: 'erfasstVon', headerName: 'Konto', minWidth: 140, valueFormatter: ({ value }) => value ?? '–' },
     ],
   });
-  werkzeuge.append(suchfeld(tabelle, 'Wahllokal, Konto … suchen'));
+  werkzeuge.append(...suchfeld(tabelle, 'Wahllokal, Konto … suchen'));
   inhalt.append(panel(null, info, element));
   return {
     titel: 'Eingänge',
@@ -460,64 +492,165 @@ const zeige = (element, text, fehler = false) => {
   element.hidden = false;
 };
 
-const verwaltung = ({ inhalt, state, refresh }) => {
+/**
+ * Wahlvorsteher und ihre Links: die geheime Kennung im Link ist der Zugang zum Erfassungsplatz. Am Wahlabend
+ * schickt "Links an alle senden" jedem Wahllokal mit E-Mail, das noch keinen Link hat, seinen Link.
+ */
+/** Editierbare Spalte, die wie ein Eingabefeld aussieht; leer steht dort, was einzutragen ist. */
+const eingabeSpalte = (field, headerName, platzhalter) => ({
+  field, headerName, flex: 1, minWidth: 180, editable: true, cellClass: 'zelle--eingabe',
+  valueFormatter: ({ value }) => value || platzhalter,
+  cellClassRules: { 'zelle--leer': ({ value }) => !value },
+});
+
+const wahlvorsteherPanel = showFehler => {
+  const element = h('div', { class: 'zugang-tabelle' });
+  const sendeMeldung = meldung();
+  const alleKnopf = h('button', { class: 'knopf', type: 'button', disabled: true, onclick: () => senden({ alle: true }) }, 'Links an alle senden');
+  let offen = [];
+  let alle = [];
+  const anzeigen = zugaenge => {
+    alle = zugaenge;
+    tabelle.updateGridOptions({ rowData: zugaenge, loading: false });
+    offen = zugaenge.filter(zugang => zugang.email && !zugang.aktiv && !zugang.gesendet && !zugang.beendet);
+    alleKnopf.textContent = `Links an alle senden (${offen.length} offen)`;
+    alleKnopf.disabled = !offen.length;
+  };
+  const laden = () => api('zugaenge').then(({ zugaenge }) => anzeigen(zugaenge)).catch(showFehler);
+  const senden = async auftrag => {
+    const frage = auftrag.alle ? `${offen.length} Wahlvorstehern jetzt ihren Link senden? Ab dann können sie erfassen.`
+      : `Wahllokal ${auftrag.nummern[0]} einen neuen Link senden? Ein bisheriger Link gilt dann nicht mehr, ein beendetes Wahllokal ist wieder offen.`;
+    if (!globalThis.confirm(frage)) return;
+    alleKnopf.disabled = true;
+    zeige(sendeMeldung, 'Sende …');
+    try {
+      const { gesendet, fehler, zugaenge } = await api('zugaenge', auftrag);
+      anzeigen(zugaenge);
+      zeige(sendeMeldung, `${gesendet.length} Links gesendet.${fehler.length ? ` Fehler: ${fehler.map(row => `${row.nummer}: ${row.fehler}`).join(' · ')}` : ''}`, fehler.length > 0);
+    } catch (error) {
+      zeige(sendeMeldung, error.message, true);
+      laden();
+    }
+  };
+  const sperren = async ({ nummer }) => {
+    if (!globalThis.confirm(`Link von Wahllokal ${nummer} sperren? Wer ihn geöffnet hat, kann nicht mehr erfassen.`)) return;
+    try { anzeigen((await api(`zugaenge/${encodeURIComponent(nummer)}`, {}, 'DELETE')).zugaenge); } catch (error) { showFehler(error); }
+  };
+  const tabelle = createTabelle(element, {
+    getRowId: ({ data }) => data.nummer, loading: true,
+    // Wahlvorsteher und E-Mail direkt in der Tabelle aendern (ein Klick); gespeichert wird jede Aenderung sofort.
+    singleClickEdit: true, stopEditingWhenCellsLoseFocus: true,
+    onCellValueChanged: async ({ data }) => {
+      try { anzeigen((await api('zugaenge', { wahlvorsteher: [{ nummer: data.nummer, vorsteher: data.vorsteher ?? '', email: data.email ?? '' }] }, 'PUT')).zugaenge); }
+      catch (error) { showFehler(error); laden(); }
+    },
+    columnDefs: [
+      { ...nummerSpalte, pinned: undefined },
+      { field: 'name', headerName: 'Wahllokal', flex: 1, minWidth: 180 },
+      eingabeSpalte('vorsteher', 'Wahlvorsteher', 'Name eintragen …'),
+      eingabeSpalte('email', 'E-Mail', 'E-Mail eintragen …'),
+      { colId: 'link', headerName: 'Link', minWidth: 250, valueGetter: ({ data }) => getZugangText(data) },
+      { colId: 'senden', headerName: '', width: 150, sortable: false, filter: false,
+        cellRenderer: params => (params.data?.email ? zellenKnopf(params.data.gesendet ? 'Neu senden' : 'Senden', data => senden({ nummern: [data.nummer] }))(params) : null) },
+      { colId: 'sperren', headerName: '', width: 120, sortable: false, filter: false,
+        cellRenderer: params => (params.data?.aktiv ? zellenKnopf('Sperren', sperren)(params) : null) },
+    ],
+  });
+  laden();
+
+  return {
+    element: h('section', { class: 'panel wahlvorsteher' },
+      h('div', { class: 'panel__kopf' }, h('h2', {}, 'Wahlvorsteher und Links'), alleKnopf),
+      h('p', { class: 'hinweis' }, 'Jedes Wahllokal bekommt per E-Mail einen eigenen Link; die geheime Kennung darin ist der Zugang zum Erfassungsplatz, eine Anmeldung entfällt. Ein Link gilt ab dem Versand, bis er gesperrt, neu gesendet oder die Auszählung beendet wird. Wahlvorsteher und E-Mail: in das Feld klicken, eintragen, Enter.'),
+      sendeMeldung, element),
+    get: nummer => alle.find(zugang => zugang.nummer === nummer),
+    laden, anzeigen,
+    destroy: () => tabelle.destroy(),
+  };
+};
+
+const verwaltung = ({ inhalt, state, refresh, showFehler }) => {
+  const vorsteher = wahlvorsteherPanel(showFehler);
+  // Registrieren oder bearbeiten: bei einer bekannten Nummer zeigt das Formular das Wahllokal und speichert Aenderungen.
   const registrierMeldung = meldung();
+  const knopf = h('button', { class: 'knopf', type: 'submit' }, 'Wahllokal registrieren');
+  const feld = name => form.elements.namedItem(name);
+  const pruefeNummer = () => {
+    const lokal = vorsteher.get(feld('nummer').value.trim());
+    if (lokal) ['name', 'vorsteher', 'email'].forEach(name => { feld(name).value = lokal[name] ?? ''; });
+    knopf.textContent = lokal ? 'Änderungen speichern' : 'Wahllokal registrieren';
+  };
   const form = h('form', {
     class: 'formular',
     onsubmit: async event => {
       event.preventDefault();
-      const values = new FormData(form);
-      form.querySelector('button').disabled = true;
+      const [nummer, name, vorsteherName, email] = ['nummer', 'name', 'vorsteher', 'email'].map(key => feld(key).value.trim());
+      const bekannt = vorsteher.get(nummer);
+      knopf.disabled = true;
       try {
-        await api('wahllokale', { nummer: values.get('nummer'), name: values.get('name') });
-        zeige(registrierMeldung, `Wahllokal ${values.get('nummer')} registriert.`);
+        if (!bekannt) await api('wahllokale', { nummer, name });
+        else if (bekannt.name !== name) await api(`wahllokale/${encodeURIComponent(nummer)}`, { name }, 'PUT');
+        vorsteher.anzeigen((await api('zugaenge', { wahlvorsteher: [{ nummer, vorsteher: vorsteherName, email }] }, 'PUT')).zugaenge);
+        zeige(registrierMeldung, `Wahllokal ${nummer} ${bekannt ? 'gespeichert' : 'registriert'}.`);
         form.reset();
+        pruefeNummer();
         await refresh();
       } catch (error) { zeige(registrierMeldung, error.message, true); }
-      finally { form.querySelector('button').disabled = false; }
+      finally { knopf.disabled = false; }
     },
   },
-  h('label', {}, 'Wahllokalnummer', h('input', { name: 'nummer', maxLength: 160, required: true })),
+  h('label', {}, 'Wahllokalnummer', h('input', { name: 'nummer', maxLength: 160, required: true, oninput: () => pruefeNummer() })),
   h('label', {}, 'Name', h('input', { name: 'name', maxLength: 160, required: true })),
-  h('button', { class: 'knopf', type: 'submit' }, 'Wahllokal registrieren'));
+  h('label', {}, 'Wahlvorsteher', h('input', { name: 'vorsteher', maxLength: 160 })),
+  h('label', {}, 'E-Mail', h('input', { name: 'email', type: 'email', maxLength: 254 })),
+  knopf);
 
-  // Import: erst pruefen und zeigen, was neu ist, dann einzeln registrieren.
+  // Import: erst pruefen und zeigen, was neu ist, dann einzeln registrieren; Wahlvorsteher und E-Mail
+  // werden danach fuer alle Zeilen uebernommen, die sie nennen - auch fuer schon registrierte Wahllokale.
   let neu = [];
+  let mitKontakt = [];
   const vorschau = h('div', { class: 'vorschau' });
   const importMeldung = meldung();
-  const textfeld = h('textarea', { rows: 8, spellcheck: false, placeholder: 'Nummer;Name\n001;Rathaus\n002;Grundschule am Park', oninput: () => pruefen() });
+  const textfeld = h('textarea', { rows: 8, spellcheck: false, placeholder: 'Nummer;Name;Wahlvorsteher;E-Mail\n001;Rathaus;Erika Muster;erika@example.com\n002;Grundschule am Park', oninput: () => pruefen() });
   const datei = h('input', { type: 'file', accept: '.csv,.txt,text/csv', onchange: async () => { textfeld.value = (await datei.files[0]?.text()) ?? ''; pruefen(); } });
   const importKnopf = h('button', { class: 'knopf', type: 'button', disabled: true, onclick: () => importieren() }, 'Importieren');
   const pruefen = () => {
     const { wahllokale: gelesen, fehler } = parseWahllokalCsv(textfeld.value);
     const vorhanden = new Set(state.data?.wahllokale.map(lokal => lokal.nummer));
     neu = gelesen.filter(lokal => !vorhanden.has(lokal.nummer));
+    mitKontakt = gelesen.filter(lokal => lokal.vorsteher || lokal.email);
     vorschau.replaceChildren(h('div', {},
-      textfeld.value.trim() && h('p', {}, `${neu.length} neue Wahllokale, ${gelesen.length - neu.length} bereits registriert, ${fehler.length} fehlerhafte Zeilen.`),
+      textfeld.value.trim() && h('p', {}, `${neu.length} neue Wahllokale, ${gelesen.length - neu.length} bereits registriert, ${mitKontakt.length} mit Wahlvorsteher oder E-Mail, ${fehler.length} fehlerhafte Zeilen.`),
       fehler.length > 0 && h('ul', { class: 'fehlerliste' }, fehler.map(text => h('li', {}, text)))));
-    importKnopf.disabled = !neu.length;
+    importKnopf.disabled = !neu.length && !mitKontakt.length;
   };
   const importieren = async () => {
     importKnopf.disabled = true;
     const probleme = [];
     for (const [index, lokal] of neu.entries()) {
       zeige(importMeldung, `Registriere ${index + 1} von ${neu.length} …`);
-      try { await api('wahllokale', lokal); }
+      try { await api('wahllokale', { nummer: lokal.nummer, name: lokal.name }); }
       catch (error) { probleme.push(`${lokal.nummer}: ${error.message}`); }
     }
-    zeige(importMeldung, `${neu.length - probleme.length} Wahllokale registriert.${probleme.length ? ` Fehler: ${probleme.join(' · ')}` : ''}`, probleme.length > 0);
+    const kontakte = mitKontakt.map(({ nummer, vorsteher: name, email }) => ({ nummer, vorsteher: name, email }));
+    if (kontakte.length) {
+      try { vorsteher.anzeigen((await api('zugaenge', { wahlvorsteher: kontakte }, 'PUT')).zugaenge); }
+      catch (error) { probleme.push(`Wahlvorsteher: ${error.message}`); }
+    }
+    zeige(importMeldung, `${neu.length} Wahllokale registriert, ${kontakte.length} Wahlvorsteher übernommen.${probleme.length ? ` Fehler: ${probleme.join(' · ')}` : ''}`, probleme.length > 0);
     await refresh();
     pruefen();
   };
 
-  inhalt.append(h('div', { class: 'raster' },
-    panel('Wahllokal registrieren', form, registrierMeldung),
+  inhalt.append(vorsteher.element, h('div', { class: 'raster' },
+    panel('Wahllokal registrieren oder bearbeiten',
+      h('p', { class: 'hinweis' }, 'Eine schon registrierte Nummer eingeben, um Name, Wahlvorsteher und E-Mail zu ändern.'), form, registrierMeldung),
     panel('Wahllokale importieren',
-      h('p', { class: 'hinweis' }, 'CSV mit den Spalten Nummer und Name – getrennt durch Semikolon, Komma oder Tab. Eine Kopfzeile wird erkannt, bereits registrierte Wahllokale werden übersprungen.'),
+      h('p', { class: 'hinweis' }, 'CSV mit den Spalten Nummer, Name, Wahlvorsteher und E-Mail (die letzten beiden freiwillig) – getrennt durch Semikolon, Komma oder Tab. Eine Kopfzeile wird erkannt. Bereits registrierte Wahllokale werden nicht neu angelegt, Wahlvorsteher und E-Mail aber übernommen.'),
       h('label', {}, 'Datei', datei), h('label', {}, 'oder Inhalt einfügen', textfeld), vorschau, importKnopf, importMeldung),
     panel('Konten',
-      h('p', {}, 'Konten für Admins und Wahlvorstände legt vorerst das Skript server/create-user.php an. Ein Wahlvorstand ist an genau ein Wahllokal gebunden und arbeitet nur am Erfassungsplatz.'))));
-  return { titel: 'Verwaltung', update: () => pruefen() };
+      h('p', {}, 'Admin-Konten legt vorerst das Skript server/create-user.php an. Wahlvorstände brauchen kein Konto: sie erfassen mit dem Link ihres Wahllokals.'))));
+  return { titel: 'Verwaltung', update: () => pruefen(), destroy: () => vorsteher.destroy() };
 };
 
 export const ansichten = { dashboard, wahllokale, ergebnisse, prueffaelle, eingaenge, verwaltung };

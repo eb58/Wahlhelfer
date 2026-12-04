@@ -215,13 +215,22 @@ function publicUser(array $user): array
         'passwordChangeRequired' => (bool) $user['password_change_required']];
 }
 
-/** Der Benutzer zur Sitzung dieser Anfrage, oder null. Gesperrte Konten verlieren sofort den Zugang. */
+/**
+ * Der Benutzer zur Sitzung dieser Anfrage, oder null. Gesperrte Konten verlieren sofort den Zugang.
+ * Statt einer Sitzung kann das Token auch die geheime Kennung aus dem Link eines Wahllokals sein:
+ * dann arbeitet der Wahlvorstand dieses Wahllokals, ohne Konto (id null).
+ */
 function currentUser(): ?array
 {
     $token = bearerToken();
     if ($token === '') return null;
-    return query('SELECT u.id, u.username, u.role, u.wahllokal, u.password_change_required FROM app_session s
-        JOIN app_user u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > NOW() AND u.active = 1', [tokenHash($token)])[0] ?? null;
+    $hash = tokenHash($token);
+    $user = query('SELECT u.id, u.username, u.role, u.wahllokal, u.password_change_required FROM app_session s
+        JOIN app_user u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > NOW() AND u.active = 1', [$hash])[0] ?? null;
+    if ($user) return $user;
+    $nummer = query('SELECT nummer FROM wahllokal WHERE zugang_hash = ?', [$hash])[0]['nummer'] ?? null;
+    return $nummer === null ? null
+        : ['id' => null, 'username' => "Wahllokal $nummer", 'role' => 'wahlvorstand', 'wahllokal' => $nummer, 'password_change_required' => 0];
 }
 
 function requireUser(): array
@@ -340,6 +349,138 @@ function lockUser(string $username): void
     execute('DELETE s FROM app_session s JOIN app_user u ON u.id = s.user_id WHERE u.username = ?', [$username]);
 }
 
+/* --- Zugang per Link ---------------------------------------------------- */
+
+/**
+ * Versand als Test-Naht: ohne Argument PHPs mail(), mit Argument ersetzt (fuer Tests). Ist mail_outbox
+ * gesetzt (lokaler Docker-Stack, E2E-Test), landet jede Mail stattdessen als Datei in diesem Ordner.
+ */
+function mailer(?callable $override = null): callable
+{
+    static $mailer = null;
+    if ($override !== null) return $mailer = $override;
+    return $mailer ??= static function (string $to, string $subject, string $body): void {
+        $outbox = (string) (config()['mail_outbox'] ?? '');
+        if ($outbox !== '') {
+            if (!is_dir($outbox)) mkdir($outbox, 0700, true);
+            file_put_contents($outbox . '/' . date('Ymd-His-') . bin2hex(random_bytes(4)) . '.txt', "To: $to\nSubject: $subject\n\n$body");
+            return;
+        }
+        $from = (string) (config()['mail_from'] ?? '');
+        if ($from === '') throw new ApiError('Kein Absender eingerichtet (mail_from in config.local.php).', 500);
+        $name = mb_encode_mimeheader((string) (config()['mail_from_name'] ?? 'Wahlamt'), 'UTF-8', 'Q');
+        $headers = ['From' => "$name <$from>", 'Content-Type' => 'text/plain; charset=UTF-8', 'Content-Transfer-Encoding' => '8bit', 'MIME-Version' => '1.0'];
+        if (!mail($to, mb_encode_mimeheader($subject, 'UTF-8', 'Q'), $body, $headers, '-f' . $from))
+            throw new ApiError('E-Mail konnte nicht versendet werden.', 502);
+    };
+}
+
+/** Adresse der App (Ordner mit erfassungsplatz/ und php-api/); app_url in der Konfiguration geht vor. */
+function appBaseUrl(): string
+{
+    $url = (string) (config()['app_url'] ?? '');
+    if ($url !== '') return rtrim($url, '/') . '/';
+    $https = ($_SERVER['HTTPS'] ?? '') !== '' && ($_SERVER['HTTPS'] ?? '') !== 'off' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
+    $pfad = rtrim(str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/php-api/index.php'), 2)), '/');
+    return ($https ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . $pfad . '/';
+}
+
+/** Die geheime Kennung steht im Fragment (#zugang=...): sie landet so in keinem Server-Log. */
+function zugangsLink(string $kennung): string
+{
+    return appBaseUrl() . 'erfassungsplatz/#zugang=' . $kennung;
+}
+
+function zeitpunkt(?string $wert): ?string
+{
+    return $wert === null ? null : (new DateTimeImmutable($wert))->format(DATE_ATOM);
+}
+
+function listZugaenge(): array
+{
+    return array_map(static fn(array $row): array => [
+        'nummer' => $row['nummer'], 'name' => $row['name'], 'vorsteher' => $row['vorsteher'], 'email' => $row['email'],
+        'aktiv' => $row['zugang_hash'] !== null, 'gesendet' => zeitpunkt($row['zugang_gesendet']), 'beendet' => zeitpunkt($row['beendet']),
+    ], query('SELECT nummer, name, vorsteher, email, zugang_hash, zugang_gesendet, beendet FROM wahllokal ORDER BY nummer'));
+}
+
+/** Wahlvorsteher und E-Mail je Wahllokal setzen (Import oder einzelne Aenderung); leer heisst entfernen. */
+function saveWahlvorsteher(mixed $value): array
+{
+    if (!isList($value['wahlvorsteher'] ?? null)) throw new ApiError('Liste der Wahlvorsteher fehlt.');
+    $rows = array_map(static function (mixed $row): array {
+        $nummer = text($row['nummer'] ?? null, 'Wahllokalnummer');
+        $optional = static fn(mixed $wert, int $max): ?string => is_string($wert) && trim($wert) !== '' ? mb_substr(trim($wert), 0, $max) : null;
+        $email = $optional($row['email'] ?? null, 254);
+        if ($email !== null && !filter_var($email, FILTER_VALIDATE_EMAIL)) throw new ApiError("Wahllokal $nummer: ungültige E-Mail-Adresse $email.");
+        return [$optional($row['vorsteher'] ?? null, 160), $email, $nummer];
+    }, $value['wahlvorsteher']);
+    transaction(static function () use ($rows): void {
+        foreach ($rows as $row) {
+            if (!query('SELECT nummer FROM wahllokal WHERE nummer = ?', [$row[2]])) throw new ApiError("Wahllokal {$row[2]} ist nicht registriert.", 404);
+            execute('UPDATE wahllokal SET vorsteher = ?, email = ? WHERE nummer = ?', $row);
+        }
+    });
+    return listZugaenge();
+}
+
+/**
+ * Schickt jedem genannten Wahllokal (oder mit `alle` jedem mit E-Mail, das noch keinen Link hat und nicht
+ * beendet ist) einen neuen Link. Ein neuer Link macht den alten ungueltig und oeffnet ein beendetes Wahllokal
+ * wieder. Scheitert der Versand, bleibt es beim alten Stand.
+ */
+function sendeZugaenge(mixed $value): array
+{
+    $alle = ($value['alle'] ?? false) === true;
+    $nummern = $alle ? array_column(query('SELECT nummer FROM wahllokal WHERE email IS NOT NULL AND zugang_hash IS NULL AND beendet IS NULL ORDER BY nummer'), 'nummer')
+        : (isList($value['nummern'] ?? null) ? array_map(static fn(mixed $nummer): string => text($nummer, 'Wahllokalnummer'), $value['nummern']) : null);
+    if ($nummern === null) throw new ApiError('Wahllokale fehlen.');
+    set_time_limit(max(60, 5 * count($nummern)));
+    $ergebnis = ['gesendet' => [], 'fehler' => []];
+    foreach ($nummern as $nummer) {
+        $lokal = query('SELECT nummer, name, vorsteher, email, zugang_hash, zugang_gesendet, beendet FROM wahllokal WHERE nummer = ?', [$nummer])[0] ?? null;
+        if (!$lokal || $lokal['email'] === null) {
+            $ergebnis['fehler'][] = ['nummer' => $nummer, 'fehler' => $lokal ? 'Keine E-Mail-Adresse.' : 'Nicht registriert.'];
+            continue;
+        }
+        $kennung = bin2hex(random_bytes(32));
+        execute('UPDATE wahllokal SET zugang_hash = ?, zugang_gesendet = NOW(), beendet = NULL WHERE nummer = ?', [tokenHash($kennung), $nummer]);
+        try {
+            $anrede = $lokal['vorsteher'] === null ? 'Guten Tag' : "Guten Tag {$lokal['vorsteher']}";
+            mailer()($lokal['email'], "Wahlassistent: Ihr Link für Wahllokal {$lokal['nummer']}",
+                "$anrede,\n\nmit diesem Link erfassen Sie die Stimmzettel des Wahllokals {$lokal['nummer']} – {$lokal['name']}:\n\n"
+                . zugangsLink($kennung) . "\n\nBitte auf dem Smartphone öffnen, mit dem erfasst wird. Der Link ist Ihr Zugang, eine Anmeldung ist nicht nötig. "
+                . "Bitte nicht weitergeben.\n\nIhr Wahlamt\n");
+            $ergebnis['gesendet'][] = $nummer;
+        } catch (Throwable $error) {
+            execute('UPDATE wahllokal SET zugang_hash = ?, zugang_gesendet = ?, beendet = ? WHERE nummer = ?', [$lokal['zugang_hash'], $lokal['zugang_gesendet'], $lokal['beendet'], $nummer]);
+            $ergebnis['fehler'][] = ['nummer' => $nummer, 'fehler' => $error instanceof ApiError ? $error->getMessage() : 'E-Mail konnte nicht versendet werden.'];
+        }
+    }
+    return $ergebnis + ['zugaenge' => listZugaenge()];
+}
+
+/** Der Wahlvorstand beendet die Auszaehlung: danach nimmt der Server nichts mehr an, und der Link gilt nicht mehr. */
+function beendeAuszaehlung(array $user, string $nummer): array
+{
+    if (!wahllokalErlaubt($user, $nummer)) throw new ApiError('Dieses Konto darf nur sein eigenes Wahllokal beenden.', 403);
+    return transaction(static function () use ($nummer): array {
+        $lokal = query('SELECT erwartet, beendet FROM wahllokal WHERE nummer = ?', [$nummer])[0] ?? null;
+        if (!$lokal) throw new ApiError('Wahllokal ist nicht registriert.', 404);
+        if ($lokal['erwartet'] === null) throw new ApiError('Erst die Stimmzettelzahl melden.', 409);
+        if ($lokal['beendet'] === null) execute('UPDATE wahllokal SET beendet = NOW(), zugang_hash = NULL WHERE nummer = ?', [$nummer]);
+        return ['nummer' => $nummer, 'beendet' => zeitpunkt(query('SELECT beendet FROM wahllokal WHERE nummer = ?', [$nummer])[0]['beendet'])];
+    }, true);
+}
+
+/** Sperrt den Link eines Wahllokals; wer ihn geoeffnet hat, verliert sofort den Zugang. */
+function sperreZugang(string $nummer): array
+{
+    if (!query('SELECT nummer FROM wahllokal WHERE nummer = ?', [$nummer])) throw new ApiError('Wahllokal ist nicht registriert.', 404);
+    execute('UPDATE wahllokal SET zugang_hash = NULL WHERE nummer = ?', [$nummer]);
+    return listZugaenge();
+}
+
 /* --- Wahl --------------------------------------------------------------- */
 
 /** Nur fachliche Angaben, gleich aufgebaut wie getWahlDefinition() in src/erfassungsplatz/wahl.js. */
@@ -448,16 +589,28 @@ function registerWahllokal(mixed $value): array
     return $row;
 }
 
-/** Die Stimmzettelzahl wird vor dem ersten Stapel gemeldet, nicht bei der Registrierung geschaetzt. */
+/** Nur der Name ist aenderbar; die Nummer verbindet Stapel, Gebiet und Link. */
+function renameWahllokal(string $nummer, mixed $value): array
+{
+    $name = text($value['name'] ?? null, 'Name');
+    if (!query('SELECT nummer FROM wahllokal WHERE nummer = ?', [$nummer])) throw new ApiError('Wahllokal ist nicht registriert.', 404);
+    execute('UPDATE wahllokal SET name = ? WHERE nummer = ?', [$name, $nummer]);
+    return ['nummer' => $nummer, 'name' => $name];
+}
+
+/**
+ * Die Stimmzettelzahl wird vor dem ersten Stapel gemeldet, nicht bei der Registrierung geschaetzt. Der
+ * Wahlvorstand darf sie bis zum Ende der Auszaehlung korrigieren (etwa nach einer Nachzaehlung).
+ */
 function meldeStimmzettelzahl(array $user, string $nummer, mixed $anzahl): array
 {
     if (!wahllokalErlaubt($user, $nummer)) throw new ApiError('Dieses Konto darf nur für sein eigenes Wahllokal melden.', 403);
     if (!is_int($anzahl) || $anzahl < 1 || $anzahl > 100000) throw new ApiError('Stimmzettelzahl muss zwischen 1 und 100000 liegen.');
     return transaction(static function () use ($nummer, $anzahl): array {
-        $lokal = query('SELECT nummer, name, erwartet FROM wahllokal WHERE nummer = ?', [$nummer])[0] ?? null;
+        $lokal = query('SELECT nummer, name, erwartet, beendet FROM wahllokal WHERE nummer = ?', [$nummer])[0] ?? null;
         if (!$lokal) throw new ApiError('Wahllokal ist nicht registriert.', 404);
-        if ($lokal['erwartet'] !== null && (int) $lokal['erwartet'] === $anzahl) return array_replace($lokal, ['erwartet' => $anzahl]);
-        if (query('SELECT id FROM stapel WHERE wahllokal = ? LIMIT 1', [$nummer])) throw new ApiError('Die Auszählung hat bereits begonnen. Stimmzettelzahl kann nicht mehr geändert werden.', 409);
+        if ($lokal['beendet'] !== null) throw new ApiError('Die Auszählung ist beendet.', 409);
+        unset($lokal['beendet']);
         execute('UPDATE wahllokal SET erwartet = ? WHERE nummer = ?', [$anzahl, $nummer]);
         return array_replace($lokal, ['erwartet' => $anzahl]);
     }, true);
@@ -524,7 +677,7 @@ function receiveStapel(array $user, mixed $value): array
     // Wie bisher: Ergebnisse, Zuordnungen und Hash/Dateityp der Belege, keine technischen Zusatzangaben.
     $fingerprint = jsonHash($data);
     return transaction(static function () use ($data, $fingerprint, $user): array {
-        $lokal = query('SELECT erwartet FROM wahllokal WHERE nummer = ?', [$data['wahllokal']])[0] ?? null;
+        $lokal = query('SELECT erwartet, beendet FROM wahllokal WHERE nummer = ?', [$data['wahllokal']])[0] ?? null;
         if (!$lokal) throw new ApiError('Wahllokal ist nicht registriert.', 404);
         if ($lokal['erwartet'] === null) throw new ApiError('Vor Beginn der Auszählung die Stimmzettelzahl melden.', 409);
         $existing = query('SELECT pruefsumme, eingang FROM stapel WHERE id = ?', [$data['id']])[0] ?? null;
@@ -532,6 +685,7 @@ function receiveStapel(array $user, mixed $value): array
             if ($existing['pruefsumme'] !== $fingerprint) throw new ApiError('Stapelkennung wurde bereits mit anderen Daten verwendet.', 409);
             return ['id' => $data['id'], 'eingang' => $existing['eingang'], 'bereitsGespeichert' => true];
         }
+        if ($lokal['beendet'] !== null) throw new ApiError('Die Auszählung dieses Wahllokals ist beendet.', 409);
         foreach ($data['zettel'] as $row) {
             if (query('SELECT id FROM stimmzettel WHERE id = ? OR (kennung IS NOT NULL AND kennung = ?)', [$row['id'], $row['kennung']]))
                 throw new ApiError('Ein Zettel wurde bereits in einem anderen Stapel erfasst. Stapel prüfen.', 409);
@@ -600,7 +754,7 @@ function buildUebersicht(array $wahl, string $wahlHash, array $wahllokale, array
     foreach ($zettel as $row) $belege[$row['stapel']][] = toBeleg($row);
     $gesamt = leereSumme($wahl);
     $lokale = [];
-    foreach ($wahllokale as $row) $lokale[$row['nummer']] = array_replace($row, ['erwartet' => $row['erwartet'] === null ? null : (int) $row['erwartet']]) + leereSumme($wahl) + ['stapel' => []];
+    foreach ($wahllokale as $row) $lokale[$row['nummer']] = array_replace($row, ['erwartet' => $row['erwartet'] === null ? null : (int) $row['erwartet'], 'beendet' => zeitpunkt($row['beendet'] ?? null)]) + leereSumme($wahl) + ['stapel' => []];
     foreach ($stapel as $row) {
         $data = $belege[$row['id']] ?? [];
         addBelege($lokale[$row['wahllokal']], $data);
@@ -616,7 +770,7 @@ function uebersicht(array $user): array
 {
     $nur = $user['role'] === 'admin' ? [] : [$user['wahllokal']];
     [$wahllokale, $stapel, $zettel] = transaction(static fn(): array => [
-        query('SELECT nummer, name, erwartet FROM wahllokal' . ($nur ? ' WHERE nummer = ?' : '') . ' ORDER BY nummer', $nur),
+        query('SELECT nummer, name, erwartet, beendet FROM wahllokal' . ($nur ? ' WHERE nummer = ?' : '') . ' ORDER BY nummer', $nur),
         query('SELECT s.id, s.wahllokal, s.eingang, s.soll, u.username AS erfasst_von FROM stapel s LEFT JOIN app_user u ON u.id = s.erfasst_von'
             . ($nur ? ' WHERE s.wahllokal = ?' : '') . ' ORDER BY s.eingang DESC, s.id', $nur),
         query('SELECT z.id, z.stapel, z.ergebnis, z.bildtyp FROM stimmzettel z JOIN stapel s ON s.id = z.stapel'
@@ -655,7 +809,7 @@ function listWahllokale(array $user): array
     return array_map(static fn(array $lokal): array => [
         'nummer' => $lokal['nummer'], 'name' => $lokal['name'], 'erwartet' => $lokal['erwartet'],
         'zettel' => $lokal['zettel'], 'prueffaelle' => $lokal['prueffaelle'], 'stapel' => count($lokal['stapel']),
-        'letzterEingang' => $lokal['stapel'][0]['eingang'] ?? null,
+        'letzterEingang' => $lokal['stapel'][0]['eingang'] ?? null, 'beendet' => $lokal['beendet'],
     ], uebersicht($user)['wahllokale']);
 }
 
@@ -785,11 +939,26 @@ function handleRequest(string $method, string $path): void
         $value = readJsonBody();
         jsonResponse(meldeStimmzettelzahl($user, rawurldecode($match[1]), $value['erwartet'] ?? null));
     }
+    if (preg_match('#^/api/wahllokale/([^/]+)/beenden$#', $path, $match) && $method === 'POST') jsonResponse(beendeAuszaehlung($user, rawurldecode($match[1])));
     if ($path === '/api/wahllokale' && $method === 'POST') {
         requireAdmin($user);
         jsonResponse(registerWahllokal(readJsonBody()), 201);
     }
+    if (preg_match('#^/api/wahllokale/([^/]+)$#', $path, $match) && $method === 'PUT') {
+        requireAdmin($user);
+        jsonResponse(renameWahllokal(rawurldecode($match[1]), readJsonBody()));
+    }
     if ($path === '/api/stapel' && $method === 'POST') jsonResponse(receiveStapel($user, readJsonBody()));
+    // Wahlvorsteher und ihre Links: nur fuer Admins.
+    if ($path === '/api/zugaenge' && in_array($method, ['GET', 'PUT', 'POST'], true)) {
+        requireAdmin($user);
+        if ($method === 'GET') jsonResponse(['zugaenge' => listZugaenge()]);
+        jsonResponse($method === 'PUT' ? ['zugaenge' => saveWahlvorsteher(readJsonBody())] : sendeZugaenge(readJsonBody()));
+    }
+    if (preg_match('#^/api/zugaenge/([^/]+)$#', $path, $match) && $method === 'DELETE') {
+        requireAdmin($user);
+        jsonResponse(['zugaenge' => sperreZugang(rawurldecode($match[1]))]);
+    }
     // Ergebnisse und Belege gehoeren ins ControlCenter: nur fuer Admins.
     if ($path === '/api/ergebnisse' && $method === 'GET') {
         requireAdmin($user);

@@ -6,31 +6,42 @@ import { loadKalibrierung } from './erkennung/kalibrierung.js';
 import { toBeleg, toImageData } from './browserImage.js';
 import { stimmRows, isUnambiguous, COLORS, drawFelder } from './wertungAnzeige.js';
 import { KALIBRIERUNG } from '../../configuration.js';
-import { api, describeUser, putBild, setupAnmeldung, sha256 } from '../api/serverApi.js';
+import { api, describeUser, forgetZugang, putBild, setupAnmeldung, sha256 } from '../api/serverApi.js';
 import { appUrl } from '../api/appUrl.js';
 import { createStapel, addZettel, getStapelKonflikt, isStapelIntakt } from './stapel.js';
 import { loadStapel, saveStapel, toUpload } from './stapelStorage.js';
 import { getWahlDefinition } from './wahl.js';
 import { getWahllokalStatus } from '../api/wahllokalAnzeige.js';
-import { findWahllokal, getFortschritt } from './wahllokal.js';
+import { findWahllokal, getBeendenFrage, getFortschritt } from './wahllokal.js';
 import { MIN_KURZE_KANTE, createLiveKamera, isLiveKameraMoeglich } from './liveKamera.js';
 import { createVorabUpload } from './vorabUpload.js';
 
 const $ = id => document.querySelector(`#${id}`);
-// Das Wahllokal steht im Link (?wahllokal=12518); jedes Wahllokal bekommt seinen eigenen Link.
-const wahllokalNummer = new URL(globalThis.location.href).searchParams.get('wahllokal');
+// Jedes Wahllokal bekommt seinen eigenen Link (#zugang=...); das Wahllokal gehoert dann zur Kennung.
+// Admins geben es im Link an (?wahllokal=12518).
+const linkNummer = new URL(globalThis.location.href).searchParams.get('wahllokal');
 // Mit &diagnose im Link steht nach jeder Aufnahme, wie lange ihre Schritte dauerten - zum Messen auf dem Geraet.
 const diagnose = new URL(globalThis.location.href).searchParams.has('diagnose');
 // fremderStapel: gespeicherter Stapel, der nicht zu Wahl oder Wahllokal passt - er laesst sich nur verwerfen.
-const state = { typ: undefined, stapel: undefined, fremderStapel: undefined, pending: undefined, busy: false, wahlHash: undefined, lokal: undefined };
-if (wahllokalNummer) $('kopfTitel').textContent = `Wahllokal ${wahllokalNummer}`;
+// korrektur: die gemeldete Stimmzettelzahl wird gerade korrigiert; beendet: die Auszaehlung ist beendet.
+const state = { typ: undefined, stapel: undefined, fremderStapel: undefined, pending: undefined, busy: false, wahlHash: undefined, lokal: undefined,
+  nummer: linkNummer, korrektur: false, beendet: false };
 
 /** Je Phase nur das Noetige: vor dem Stapel das Formular, waehrend des Stapels Fortschritt und Aufnahme. */
 const renderStapel = () => {
   const stapel = state.stapel;
   const complete = stapel && stapel.zettel.length === stapel.soll;
-  $('stapelForm').hidden = !!stapel || !state.lokal || state.lokal.erwartet === null;
-  $('meldungBereich').hidden = !state.lokal || state.lokal.erwartet !== null;
+  const offen = state.lokal && !state.beendet;
+  $('stapelBereich').hidden = !!state.beendet;
+  $('stapelForm').hidden = !!stapel || !offen || state.lokal.erwartet === null || state.korrektur;
+  $('meldungBereich').hidden = !offen || (state.lokal.erwartet !== null && !state.korrektur);
+  $('meldungHinweis').textContent = state.korrektur ? 'Die neu gezählte Anzahl an das Wahlamt melden.' : 'Vor Beginn der Auszählung die gezählte Anzahl an das Wahlamt melden.';
+  $('meldungSenden').textContent = state.korrektur ? 'Stimmzettelzahl korrigieren' : 'Stimmzettelzahl melden';
+  // Korrigieren und Beenden nur zwischen den Stapeln, nicht waehrend einer Aufnahme.
+  $('abschlussBereich').hidden = !state.lokal || (!state.beendet && (state.lokal.erwartet === null || !!stapel || !!state.fremderStapel));
+  $('korrekturKnopf').hidden = state.beendet || state.korrektur;
+  $('beendenKnopf').hidden = state.beendet;
+  $('beendenKnopf').disabled = state.busy || !state.wahlHash;
   $('stapelLeiste').hidden = !stapel && !state.fremderStapel;
   $('ansichtErfassen').hidden = !stapel || (complete && !state.pending);
   if (stapel) {
@@ -74,11 +85,21 @@ const renderMonitor = () => {
 
 const loadWahllokale = async () => {
   const data = await api('wahllokale');
-  state.lokal = findWahllokal(data.wahllokale, wahllokalNummer);
+  state.lokal = findWahllokal(data.wahllokale, state.nummer);
+  if (state.lokal.beendet) zeigeBeendet();
   $('wahl').textContent = [state.lokal.name, state.typ?.name].filter(Boolean).join(' · ');
   renderMonitor();
   renderStapel();
   return data;
+};
+
+/** Nach dem Ende der Auszaehlung bleibt nur der Hinweis; die Kennung im Link gilt nicht mehr. */
+const zeigeBeendet = () => {
+  state.beendet = true;
+  const field = $('abschlussStatus');
+  field.textContent = `Die Auszählung von Wahllokal ${state.lokal.nummer} ist beendet. Vielen Dank! Der Link gilt nicht mehr.`;
+  field.dataset.art = 'erfolg';
+  field.hidden = false;
 };
 
 const storeStapel = async stapel => {
@@ -296,9 +317,34 @@ $('meldungForm').addEventListener('submit', async event => {
     await api(`wahllokale/${encodeURIComponent(state.lokal.nummer)}/stimmzettelzahl`, {
       erwartet: Number($('stimmzettelzahl').value),
     }, 'PUT');
+    state.korrektur = false;
+    $('meldungStatus').hidden = true;
     await loadWahllokale();
   } catch (error) { showError($('meldungStatus'), error); }
   finally { $('meldungSenden').disabled = false; }
+});
+
+$('korrekturKnopf').addEventListener('click', () => {
+  state.korrektur = true;
+  $('stimmzettelzahl').value = state.lokal?.erwartet ?? '';
+  renderStapel();
+  $('stimmzettelzahl').focus();
+});
+
+$('beendenKnopf').addEventListener('click', async () => {
+  if (!state.lokal || state.busy || !globalThis.confirm(getBeendenFrage(state.lokal))) return;
+  state.busy = true;
+  renderStapel();
+  try {
+    await api(`wahllokale/${encodeURIComponent(state.lokal.nummer)}/beenden`, {});
+    globalThis.clearInterval(state.monitorTimer);
+    forgetZugang();
+    zeigeBeendet();
+  } catch (error) { showError($('abschlussStatus'), error); }
+  finally {
+    state.busy = false;
+    renderStapel();
+  }
 });
 
 $('stapelVerwerfen').addEventListener('click', async () => {
@@ -381,6 +427,8 @@ try {
 const user = await setupAnmeldung();
 // Die Kopfzeile zeigt nur den Abmelde-Knopf; wer angemeldet ist, steht in dessen Tooltip.
 if (user) $('abmelden').title = `Abmelden (${describeUser(user)})`;
+state.nummer ??= user?.wahllokal;
+if (state.nummer) $('kopfTitel').textContent = `Wahllokal ${state.nummer}`;
 try {
   if (!user) throw new Error('Bitte anmelden.');
   if (kalibrierungsFehler) throw kalibrierungsFehler;
@@ -390,7 +438,7 @@ try {
   const localHash = await sha256(new TextEncoder().encode(JSON.stringify(definition)));
   if (localHash !== data.wahlHash) throw new Error('Wahlvorschläge im Browser und auf dem Server stimmen nicht überein.');
   // Ein laufender Stapel gehoert zu genau einer Wahl und einem Wahllokal; passt er nicht, bleibt nur Verwerfen.
-  const konflikt = stored && getStapelKonflikt(stored, wahllokalNummer, localHash);
+  const konflikt = stored && getStapelKonflikt(stored, state.nummer, localHash);
   if (isStapelIntakt(stored)) {
     state.stapel = stored;
     $('stapelSoll').value = stored.soll;
@@ -401,7 +449,7 @@ try {
   }
   state.wahlHash = localHash;
   renderMonitor();
-  globalThis.setInterval(() => loadWahllokale().catch(() => {}), 15000);
+  state.monitorTimer = globalThis.setInterval(() => loadWahllokale().catch(() => {}), 15000);
 } catch (error) {
   state.typ = undefined;
   state.wahlHash = undefined;

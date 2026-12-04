@@ -14,7 +14,7 @@ $deployDir = Join-Path $projectRoot ".deploy\wahlassistent"
 # bilder/ (Originalbelege) liegt nur beim Hoster und bleibt dort. config.local.php entsteht aus den
 # STRATO_DB_*-Eintraegen der .env; fehlen sie, bleibt die Datei beim Hoster unangetastet.
 $apiFiles = @(".htaccess", "belege-umbenennen.php", "config.php", "config.local.example.php", "create-user.php", "import-wahllokale.php",
-    "index.php", "lib.php", "migration-stimmzettelmeldung.sql", "schema.sql", "wahllokalImport.php")
+    "index.php", "lib.php", "migration-stimmzettelmeldung.sql", "migration-zugang.sql", "schema.sql", "wahllokalImport.php")
 $sshOpt = "-o UpdateHostKeys=no"
 $remoteApp = "${Webroot}/${AppPath}"
 $remoteApi = "${remoteApp}/php-api"
@@ -39,7 +39,7 @@ function Write-ConfigLocal([hashtable] $envValues, [string] $path) {
 <?php
 declare(strict_types=1);
 
-// Erzeugt von server/deploy.ps1 aus den STRATO_DB_*-Eintraegen der .env. Nicht von Hand aendern.
+// Erzeugt von server/deploy.ps1 aus den STRATO_*-Eintraegen der .env. Nicht von Hand aendern.
 return [
     'db' => [
         'host' => $(ConvertTo-PhpString $envValues['STRATO_DB_HOST']),
@@ -48,6 +48,8 @@ return [
         'user' => $(ConvertTo-PhpString $envValues['STRATO_DB_USER']),
         'password' => $(ConvertTo-PhpString $envValues['STRATO_DB_PASSWORD']),
     ],
+    // Absender der Links an die Wahlvorsteher (STRATO_MAIL_FROM), ein Postfach der eigenen Domain.
+    'mail_from' => $(ConvertTo-PhpString $envValues['STRATO_MAIL_FROM']),
 ];
 
 "@

@@ -29,10 +29,12 @@ services:
       WAHL_DB_USER: wahlassistent
       WAHL_DB_PASSWORD: e2e
       WAHL_BILDER_PATH: /data/bilder
+      WAHL_MAIL_OUTBOX: /data/mails
     volumes:
       - ../..:/srv/wahlassistent:ro
     tmpfs:
       - /data/bilder:uid=33,gid=33
+      - /data/mails:uid=33,gid=33
     depends_on:
       db:
         condition: service_healthy

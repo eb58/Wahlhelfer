@@ -1,8 +1,13 @@
 -- Die API zerlegt diese Datei an Semikolons: keine Semikolons in Kommentaren oder Texten.
 
+-- Wahlvorsteher und E-Mail pflegt das ControlCenter. zugang_hash ist der SHA-256 der geheimen
+-- Kennung im Link, den der Wahlvorsteher per E-Mail bekommt - der Link ist sein Zugang.
+-- beendet: der Wahlvorstand hat die Auszaehlung beendet, danach nimmt der Server nichts mehr an.
 CREATE TABLE IF NOT EXISTS wahllokal (
   nummer VARCHAR(160) PRIMARY KEY, name VARCHAR(160) NOT NULL,
-  erwartet INTEGER NULL DEFAULT NULL CHECK (erwartet BETWEEN 1 AND 100000)
+  erwartet INTEGER NULL DEFAULT NULL CHECK (erwartet BETWEEN 1 AND 100000),
+  vorsteher VARCHAR(160) NULL, email VARCHAR(254) NULL,
+  zugang_hash CHAR(64) NULL UNIQUE, zugang_gesendet DATETIME NULL, beendet DATETIME NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 -- Admins sehen und verwalten alles, ein Wahlvorstand ist an genau ein Wahllokal gebunden.

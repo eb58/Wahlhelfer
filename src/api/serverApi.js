@@ -3,15 +3,26 @@ import { appUrl } from './appUrl.js';
 /** Die App liegt beim Hoster in einem Unterordner, die PHP-API daneben in php-api/. */
 const apiUrl = path => appUrl(`php-api/index.php/api/${path}`);
 const TOKEN_KEY = 'wahlassistent-sitzung';
+const LINK_UNGUELTIG_KEY = 'wahlassistent-link-ungueltig';
+// Der Link eines Wahllokals (#zugang=...) traegt die geheime Kennung: sie ist das Token, eine Anmeldung entfaellt.
+const linkZugang = new URLSearchParams(globalThis.location?.hash.slice(1) ?? '').get('zugang');
+if (linkZugang) sessionStorage.setItem(TOKEN_KEY, linkZugang);
 const token = () => sessionStorage.getItem(TOKEN_KEY) ?? '';
 const $ = id => document.querySelector(`#${id}`);
 
 // X-Auth-Token zusaetzlich, weil manche Hoster Authorization nicht an PHP durchreichen.
 const zugang = () => (token() ? { Authorization: `Bearer ${token()}`, 'X-Auth-Token': token() } : {});
 
+/** Kennung aus dem Link vergessen (Auszaehlung beendet oder Link ungueltig), sonst setzte ein Neuladen sie wieder. */
+export const forgetZugang = () => {
+  sessionStorage.removeItem(TOKEN_KEY);
+  if (linkZugang) globalThis.history.replaceState(null, '', globalThis.location.pathname + globalThis.location.search);
+};
+
 /** Abgelaufene oder beendete Sitzung: Token verwerfen, die Seite zeigt dann wieder die Anmeldung. */
 const expired = () => {
-  sessionStorage.removeItem(TOKEN_KEY);
+  if (linkZugang) sessionStorage.setItem(LINK_UNGUELTIG_KEY, '1');
+  forgetZugang();
   globalThis.location.reload();
 };
 
@@ -41,7 +52,8 @@ export const describeUser = user => `${user.username} · ${user.role === 'admin'
 
 export const abmelden = async () => {
   await send('session', { method: 'DELETE' }).catch(() => {});
-  expired();
+  forgetZugang();
+  globalThis.location.reload();
 };
 
 /**
@@ -76,6 +88,10 @@ export const setupAnmeldung = async ({ nurAdmin = false } = {}) => {
   $('abmelden').addEventListener('click', abmelden);
 
   const setupRequired = async () => Boolean($('einrichtenForm') && (await api('setup').catch(() => ({}))).required);
+  if (sessionStorage.getItem(LINK_UNGUELTIG_KEY)) {
+    sessionStorage.removeItem(LINK_UNGUELTIG_KEY);
+    fail(new Error('Dieser Link gilt nicht mehr – etwa weil die Auszählung beendet ist. Bitte beim Wahlamt melden.'));
+  }
   if (!token()) return show(await setupRequired() ? 'einrichtenForm' : 'anmeldeForm');
   const user = await api('session').catch(error => { fail(error); });
   if (!user) return show('anmeldeForm');

@@ -495,6 +495,13 @@ input:focus, select:focus, textarea:focus {
 /* --- Tabellen (AG Grid) -------------------------------------------------- */
 
 .tabelle { height: max(420px, calc(100dvh - 300px)); }
+/* Ergebnisse: links die Stimmen, rechts die Tabelle bis zum Fensterrand - nur ein Scrollbalken. */
+@media (min-width: 1400px) {
+  .ergebnisse { display: grid; grid-template-columns: minmax(340px, 26rem) minmax(0, 1fr); align-items: start; gap: 18px; }
+  .ergebnisse .ergebnis-stimmen { grid-template-columns: minmax(0, 1fr); margin-bottom: 0; }
+  .ergebnisse > .panel { margin: 0; }
+  .ergebnisse .tabelle { height: max(420px, calc(100dvh - 290px)); }
+}
 .klickbar { cursor: pointer; }
 .zeile--gesamt { font-weight: 800; }
 .zelle--pruefen { color: #8a5f0d; font-weight: 700; }
@@ -503,12 +510,44 @@ input:focus, select:focus, textarea:focus {
 .zellen-knopf { padding: 3px 12px; vertical-align: middle; border: 1px solid var(--akzent); border-radius: 8px; background: #fff; color: var(--akzent-dunkel); cursor: pointer; font: inherit; font-size: 0.82rem; font-weight: 700; line-height: 1.4; }
 .zellen-knopf:hover { background: var(--akzent-hell); }
 
+/* Filter wie in Mitgliederverwaltung und Gratulationsdienst: × je gefilterter Spalte, "Filter löschen" fuer alle. */
+.ag-floating-filter-clear-button { display: flex; flex: 0 0 24px; align-self: center; align-items: center; justify-content: center; height: 24px; padding: 0; border: 0; background: transparent; color: var(--akzent); cursor: pointer; font-size: 1.25rem; line-height: 1; }
+.ag-floating-filter-clear-button:hover, .ag-floating-filter-clear-button:focus-visible { border-radius: 4px; outline: none; background: var(--akzent-hell); color: var(--akzent-dunkel); }
+.knopf--filter { border: 1px solid var(--akzent); background: #fff; color: var(--akzent-dunkel); }
+.knopf--filter:hover { background: var(--akzent-hell); }
+
+/* Belege eines Stapels als Bildermatrix: Vorschau mit Nr. und Wertung, Klick oeffnet den Beleg. */
+.beleg-matrix { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.beleg-kachel { display: flex; flex-direction: column; gap: 4px; padding: 3px 3px 5px; border: 1px solid var(--rand); border-radius: 8px; background: #fff; cursor: pointer; font: inherit; text-align: left; }
+.beleg-kachel:hover { border-color: var(--akzent); background: var(--akzent-hell); }
+/* Belege sind Handyfotos im Hochformat 3:4: das Bild fuellt die Kachel ohne Leerraum, auch solange es laedt. */
+.beleg-kachel img { display: block; width: 100%; aspect-ratio: 3 / 4; border-radius: 5px; background: var(--hintergrund); object-fit: cover; }
+.beleg-kachel__text { overflow: hidden; padding: 0 3px; font-size: 0.85rem; text-overflow: ellipsis; white-space: nowrap; }
+.beleg-kachel--pruefen { border-color: #d9a441; }
+.beleg-kachel--pruefen .beleg-kachel__text { color: #8a5f0d; font-weight: 700; }
+.beleg-kachel__fehlt { display: grid; aspect-ratio: 3 / 4; place-items: center; color: var(--gedaempft); font-size: 0.85rem; }
+
+/* Wahlvorsteher und Links (Verwaltung) */
+.wahlvorsteher { margin-bottom: 18px; }
+.panel__kopf { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.zugang-tabelle { height: 26rem; }
+/* Editierbare Zellen sehen aus wie Eingabefelder, leere zeigen grau, was hinein gehoert. */
+.zugang-tabelle .zelle--eingabe { cursor: text; }
+.zugang-tabelle .zelle--eingabe:not(.ag-cell-inline-editing)::before { content: ''; position: absolute; inset: 6px 8px; border: 1px solid var(--rand); border-radius: 6px; background: #fff; z-index: -1; }
+.zugang-tabelle .zelle--eingabe:not(.ag-cell-inline-editing):hover::before { border-color: var(--akzent); }
+.zugang-tabelle .zelle--eingabe { z-index: 0; padding-left: 16px; }
+.zugang-tabelle .zelle--leer { color: var(--gedaempft); font-style: italic; }
+
 /* --- Belegdialog (beleg.js) ---------------------------------------------- */
 
-.beleg-dialog { width: min(95vw, 1000px); max-height: 95vh; padding: 20px; overflow: auto; border: 0; border-radius: 18px; }
+/* Der Beleg passt immer ganz auf den Bildschirm: der Dialog richtet sich nach dem Bild, das Bild nach der Fensterhoehe. */
+.beleg-dialog { max-width: 95vw; max-height: 95vh; padding: 16px 20px; overflow: hidden; border: 0; border-radius: 18px; }
+.beleg-dialog[open] { display: flex; flex-direction: column; }
 .beleg-dialog::backdrop { background: rgb(0 0 0 / 50%); }
-.beleg-dialog h2 { overflow-wrap: anywhere; font-size: 1.1rem; }
-.beleg-dialog img { display: block; max-width: 100%; margin: 16px auto; }
+.beleg-dialog h2 { margin: 0; overflow-wrap: anywhere; font-size: 1rem; }
+.beleg-dialog p { margin: 6px 0 10px; }
+.beleg-dialog .knopf { align-self: flex-start; }
+.beleg-dialog img { display: block; min-height: 0; max-width: 100%; max-height: calc(95vh - 170px); margin: 12px auto 0; object-fit: contain; }
 .beleg-dialog iframe { width: 100%; height: 70vh; margin-top: 16px; border: 0; }
 
 /* --- Schmale Bildschirme: Seitenleiste als ausklappbares Menue ----------- */

@@ -219,6 +219,8 @@ input:not([type='checkbox'], [type='file']), select {
 
 .status { margin: 10px 0 0; color: #748078; font-size: 0.85rem; text-align: center; }
 .status[data-art='fehler'] { color: #a33a2a; font-weight: 600; }
+.status[data-art='erfolg'] { color: var(--gruen); font-weight: 600; }
+.abschluss { display: grid; gap: 8px; }
 
 .visually-hidden {
   position: absolute;

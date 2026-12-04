@@ -26,13 +26,55 @@ const localeText = {
   lessThan: 'Kleiner als', lessThanOrEqual: 'Kleiner oder gleich', greaterThan: 'Größer als',
   greaterThanOrEqual: 'Größer oder gleich', inRange: 'Im Bereich', andCondition: 'UND', orCondition: 'ODER',
   applyFilter: 'Anwenden', resetFilter: 'Zurücksetzen', clearFilter: 'Leeren', cancelFilter: 'Abbrechen',
-  ariaFilterInput: 'Filtereingabe', ariaFilterMenuOpen: 'Filtermenü öffnen',
+  ariaFilterInput: 'Filtereingabe', ariaFilterMenuOpen: 'Filtermenü öffnen', blank: 'Leer', notBlank: 'Nicht leer',
 };
 
-/** Gemeinsame Vorgaben; `getRowId` haelt Sortierung, Filter und Scrollstand bei jeder Aktualisierung. */
-export const createTabelle = (element, options) => createGrid(element, {
-  theme, localeText,
-  defaultColDef: { sortable: true, resizable: true, filter: true, minWidth: 90 },
-  animateRows: false,
-  ...options,
-});
+/**
+ * Wie in Mitgliederverwaltung und Gratulationsdienst: hat eine Spalte einen Filter, steht in ihrer
+ * Filterzeile ein ×, das genau diesen Filter loescht; "Zuruecksetzen" im Filtermenue schliesst es gleich.
+ */
+const wireFilterControls = (element, api) => {
+  const syncClearButtons = () => {
+    const filterModel = api.getFilterModel() ?? {};
+    element.querySelectorAll('.ag-floating-filter[col-id]').forEach(floatingFilter => {
+      const button = floatingFilter.querySelector(':scope > .ag-floating-filter-clear-button');
+      if (!Object.hasOwn(filterModel, floatingFilter.getAttribute('col-id'))) return button?.remove();
+      if (button) return;
+      const clear = Object.assign(document.createElement('button'), { type: 'button', className: 'ag-floating-filter-clear-button', title: 'Filter löschen', textContent: '×' });
+      clear.setAttribute('aria-label', 'Filter löschen');
+      floatingFilter.insertBefore(clear, floatingFilter.querySelector(':scope > .ag-floating-filter-button'));
+    });
+  };
+  element.addEventListener('click', async event => {
+    const target = event.target instanceof Element ? event.target : null;
+    const columnId = target?.closest('.ag-floating-filter-clear-button')?.closest('.ag-floating-filter')?.getAttribute('col-id');
+    if (columnId) {
+      await api.setColumnFilterModel(columnId, null);
+      api.onFilterChanged();
+    } else if (target?.closest('.ag-filter-apply-panel-button')?.textContent.trim() === localeText.resetFilter) {
+      setTimeout(() => api.hidePopupMenu(), 0);
+    }
+  });
+  api.addEventListener('filterChanged', syncClearButtons);
+  api.addEventListener('virtualColumnsChanged', syncClearButtons);
+  syncClearButtons();
+};
+
+/** Ist irgendein Filter aktiv - Suchfeld oder Spaltenfilter? */
+export const isGefiltert = api => !!api.getGridOption('quickFilterText') || Object.keys(api.getFilterModel() ?? {}).length > 0;
+
+/**
+ * Gemeinsame Vorgaben; `getRowId` haelt Sortierung, Filter und Scrollstand bei jeder Aktualisierung.
+ * Jede Spalte mit Filter hat eine Filterzeile unter dem Kopf; kleine Tabellen schalten sie mit
+ * `defaultColDef: { floatingFilter: false }` ab.
+ */
+export const createTabelle = (element, { defaultColDef, ...options }) => {
+  const api = createGrid(element, {
+    theme, localeText,
+    defaultColDef: { sortable: true, resizable: true, filter: true, floatingFilter: true, filterParams: { buttons: ['reset'] }, minWidth: 90, ...defaultColDef },
+    animateRows: false,
+    ...options,
+  });
+  wireFilterControls(element, api);
+  return api;
+};
