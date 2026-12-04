@@ -4,20 +4,39 @@ param(
     [int] $Port = 22,
     [string] $Webroot = "Seniorenclub",
     [string] $AppPath = "wahlassistent",
-    [switch] $SkipUpload
+    [switch] $SkipUpload,
+    [switch] $Rollback,
+    [string] $BaseUrl = ''
 )
 
 $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$deployDir = Join-Path $projectRoot ".deploy\wahlassistent"
-# bilder/ (Originalbelege) liegt nur beim Hoster und bleibt dort. config.local.php entsteht aus den
-# STRATO_DB_*-Eintraegen der .env; fehlen sie, bleibt die Datei beim Hoster unangetastet.
+$deployRoot = [System.IO.Path]::GetFullPath((Join-Path $projectRoot '.deploy'))
+$deployDir = [System.IO.Path]::GetFullPath((Join-Path $deployRoot 'wahlassistent'))
+# Belege bleiben beim Hoster gemeinsam erhalten. config.local.php entsteht aus STRATO_DB_*
+# oder wird unveraendert aus der laufenden Version uebernommen; Rollback stellt ihren Stand wieder her.
 $apiFiles = @(".htaccess", "belege-umbenennen.php", "config.php", "config.local.example.php", "create-user.php", "import-wahllokale.php",
     "index.php", "lib.php", "migration-stimmzettelmeldung.sql", "migration-zugang.sql", "schema.sql", "wahllokalImport.php")
-$sshOpt = "-o UpdateHostKeys=no"
+$sshOpt = @('-o', 'UpdateHostKeys=no')
 $remoteApp = "${Webroot}/${AppPath}"
-$remoteApi = "${remoteApp}/php-api"
+$release = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+foreach ($path in @($Webroot, $AppPath)) {
+    if ($path -cnotmatch '^[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$') { throw 'Webroot/AppPath ungueltig.' }
+}
+if ($Rollback -and $SkipUpload) { throw '-Rollback und -SkipUpload sind nicht kombinierbar.' }
+if (!$BaseUrl -and !$SkipUpload) {
+    if ($Server -ne '56759440.ssh.w1.strato.hosting' -or $Webroot -ne 'Seniorenclub') { throw 'Fuer dieses Ziel -BaseUrl angeben (vollstaendige App-URL).' }
+    $BaseUrl = "https://senioren-luebars.berlin/$AppPath/"
+}
+if ($BaseUrl -and $BaseUrl -notmatch '^https://[^?#]+/?$') { throw '-BaseUrl muss eine HTTPS-App-URL ohne Query/Fragment sein.' }
+$BaseUrl = $BaseUrl.TrimEnd('/')
+$hash = [System.Security.Cryptography.SHA256]::Create()
+try { $appKey = -join ($hash.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($remoteApp)) | ForEach-Object { $_.ToString('x2') }) }
+finally { $hash.Dispose() }
+$remoteState = ".wahlassistent-deploy/$appKey"
+$remoteRelease = "$remoteState/releases/$release"
+$remoteHelper = ".wahlassistent-deploy/helper-$release.php"
 
 function Read-Env([string] $path) {
     $values = @{}
@@ -63,9 +82,44 @@ return [
 
 function Assert-Success([string] $message) {
     if ($LASTEXITCODE -ne 0) {
-        Write-Host $message -ForegroundColor Red
-        exit 1
+        throw $message
     }
+}
+
+function Invoke-Release([string] $action) {
+    ssh -p $Port @sshOpt "${User}@${Server}" "php -q -d register_argc_argv=1 '$remoteHelper' '$Webroot' '$AppPath' '$action' '$release'"
+    Assert-Success "Versionsaktion '$action' fehlgeschlagen."
+}
+
+function Test-Live([string] $expectedVersion = '') {
+    $headers = @{ 'Cache-Control' = 'no-cache' }
+    if ($expectedVersion) {
+        $version = Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/version.txt?deploy=$release" -Headers $headers -TimeoutSec 30
+        if ($version.Content.Trim() -ne $expectedVersion) { throw 'Die neue Version ist unter der App-URL nicht erreichbar.' }
+    }
+    foreach ($page in @('erfassungsplatz/', 'controlcenter/')) {
+        $response = Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/$page" -Headers $headers -TimeoutSec 30
+        if ($response.StatusCode -ne 200) { throw "Seite $page nicht erreichbar." }
+    }
+    $health = Invoke-RestMethod -Uri "$BaseUrl/php-api/index.php/health" -Headers $headers -TimeoutSec 30
+    if ($health.status -ne 'ok') { throw 'API/Datenbank nicht erreichbar.' }
+    foreach ($path in @('config.local.php', 'bilder/')) {
+        $status = 0
+        try { $status = (Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/php-api/$path" -TimeoutSec 30).StatusCode }
+        catch { if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode } else { throw } }
+        if ($status -ne 403) { throw "Zugriffssperre fuer php-api/$path fehlt (HTTP $status)." }
+    }
+}
+
+if ($Rollback) {
+    ssh -p $Port @sshOpt "${User}@${Server}" "mkdir -p '.wahlassistent-deploy'"
+    Assert-Success 'Versionsablage nicht erreichbar.'
+    scp -P $Port @sshOpt (Join-Path $PSScriptRoot 'deploy-release.php') "${User}@${Server}:$remoteHelper"
+    Assert-Success 'Deployment-Helfer konnte nicht uebertragen werden.'
+    Invoke-Release 'rollback'
+    Test-Live
+    Write-Host "Vorherige Version geprueft: $BaseUrl/controlcenter/" -ForegroundColor Green
+    exit 0
 }
 
 Write-Host "Baue App..." -ForegroundColor Cyan
@@ -78,7 +132,12 @@ try {
 }
 
 Write-Host "Bereite Deploy-Paket vor..." -ForegroundColor Cyan
-if (Test-Path $deployDir) { Remove-Item -LiteralPath $deployDir -Recurse -Force }
+if (!$deployDir.StartsWith($deployRoot + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Paketpfad liegt ausserhalb von .deploy.' }
+if ((Test-Path $deployRoot) -and ((Get-Item -LiteralPath $deployRoot).Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { throw '.deploy darf kein Verweis sein.' }
+if (Test-Path $deployDir) {
+    if ((Get-Item -LiteralPath $deployDir).Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Paketordner darf kein Verweis sein.' }
+    Remove-Item -LiteralPath $deployDir -Recurse -Force
+}
 New-Item -ItemType Directory -Path "$deployDir\php-api" | Out-Null
 Copy-Item -Path "$projectRoot\dist\*" -Destination $deployDir -Recurse -Force
 # Die API liest daraus, welche Kalibrierung und welches Gebiet gelten - wie der Browser.
@@ -87,6 +146,7 @@ Copy-Item -Path "$projectRoot\configuration.js" -Destination $deployDir -Force
 foreach ($file in $apiFiles) {
     Copy-Item -Path (Join-Path $PSScriptRoot $file) -Destination "$deployDir\php-api" -Force
 }
+[System.IO.File]::WriteAllText((Join-Path $deployDir 'version.txt'), $release, (New-Object System.Text.UTF8Encoding $false))
 
 $envValues = Read-Env (Join-Path $projectRoot ".env")
 $configLocal = "$deployDir\php-api\config.local.php"
@@ -98,36 +158,37 @@ if ($fehlend.Count -eq 0) {
     exit 1
 }
 
+$manifest = @{}
+Get-ChildItem -LiteralPath $deployDir -Recurse -File -Force | ForEach-Object {
+    $relative = $_.FullName.Substring($deployDir.Length + 1).Replace('\', '/')
+    $manifest[$relative] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+$manifestFile = Join-Path $deployRoot "$release-upload.json"
+[System.IO.File]::WriteAllText($manifestFile, ($manifest | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $false))
+
 if ($SkipUpload) {
     Write-Host "Upload uebersprungen. Paket liegt in $deployDir" -ForegroundColor Yellow
     exit 0
 }
 
-Write-Host "Bereinige Zielverzeichnis..." -ForegroundColor Cyan
-ssh -p $Port $sshOpt "${User}@${Server}" "mkdir -p '${remoteApi}' && find '${remoteApp}' -mindepth 1 -maxdepth 1 ! -name 'php-api' -exec rm -rf -- {} \; && find '${remoteApi}' -mindepth 1 -maxdepth 1 ! -name 'config.local.php' ! -name 'bilder' -exec rm -rf -- {} \;"
-Assert-Success "Zielverzeichnis konnte nicht vorbereitet werden."
-
-Write-Host "Lade Frontend hoch..." -ForegroundColor Cyan
-$frontend = Get-ChildItem -LiteralPath $deployDir -Force | Where-Object { $_.Name -ne "php-api" } | ForEach-Object { $_.FullName }
-scp -r -P $Port $sshOpt @frontend "${User}@${Server}:${remoteApp}/"
-Assert-Success "Frontend-Upload fehlgeschlagen."
-
-Write-Host "Lade PHP-API hoch..." -ForegroundColor Cyan
-# Dateien einzeln statt "*": scp liesse sonst die .htaccess aus.
-$uploadFiles = $apiFiles | ForEach-Object { Join-Path "$deployDir\php-api" $_ }
-scp -P $Port $sshOpt @uploadFiles "${User}@${Server}:${remoteApi}/"
-Assert-Success "API-Upload fehlgeschlagen."
-if (Test-Path $configLocal) {
-    scp -P $Port $sshOpt $configLocal "${User}@${Server}:${remoteApi}/"
-    Assert-Success "Upload der config.local.php fehlgeschlagen."
+Write-Host "Lade vollstaendige Version $release hoch..." -ForegroundColor Cyan
+ssh -p $Port @sshOpt "${User}@${Server}" "mkdir -p '$remoteState/releases' && mkdir '$remoteRelease'"
+Assert-Success 'Versionsverzeichnis konnte nicht angelegt werden.'
+$uploadFiles = Get-ChildItem -LiteralPath $deployDir -Force | ForEach-Object { $_.FullName }
+scp -r -P $Port @sshOpt @uploadFiles "${User}@${Server}:$remoteRelease/"
+Assert-Success 'Upload abgebrochen; die laufende Version bleibt unveraendert.'
+scp -P $Port @sshOpt $manifestFile "${User}@${Server}:$remoteState/$release-upload.json"
+Assert-Success 'Pruefsummen konnten nicht uebertragen werden.'
+scp -P $Port @sshOpt (Join-Path $PSScriptRoot 'deploy-release.php') "${User}@${Server}:$remoteHelper"
+Assert-Success 'Deployment-Helfer konnte nicht uebertragen werden.'
+ssh -p $Port @sshOpt "${User}@${Server}" "find '$remoteRelease' -type d -exec chmod 755 {} \; && find '$remoteRelease' -type f -exec chmod 644 {} \;"
+Assert-Success 'Dateirechte konnten nicht gesetzt werden.'
+Invoke-Release 'activate'
+try { Test-Live $release }
+catch {
+    $failure = $_
+    Write-Host 'HTTP-Pruefung fehlgeschlagen; stelle die vorherige Version wieder her.' -ForegroundColor Yellow
+    Invoke-Release 'restore'
+    throw "Deployment zurueckgenommen: $failure"
 }
-
-Write-Host "Setze Dateirechte..." -ForegroundColor Cyan
-ssh -p $Port $sshOpt "${User}@${Server}" "find '${remoteApp}' -path '${remoteApi}/bilder' -prune -o -type d -exec chmod 755 {} \; -o -type f -exec chmod 644 {} \;"
-Assert-Success "Dateirechte konnten nicht gesetzt werden."
-
-# Ohne STRATO_DB_* in der .env fehlt config.local.php nach einem frischen Webspace.
-$configVorhanden = ssh -p $Port $sshOpt "${User}@${Server}" "test -f '${remoteApi}/config.local.php' && echo ja || echo nein"
-if ($configVorhanden -ne "ja") { Write-Host "WARNUNG: php-api/config.local.php fehlt - die API antwortet mit 500, bis sie angelegt ist (STRATO_DB_* in .env, siehe README)." -ForegroundColor Yellow }
-
-Write-Host "Fertig! https://senioren-luebars.berlin/${AppPath}/controlcenter/" -ForegroundColor Green
+Write-Host "Version geprueft: $BaseUrl/controlcenter/" -ForegroundColor Green

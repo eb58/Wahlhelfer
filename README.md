@@ -205,13 +205,15 @@ JPEG; die API nimmt bis 20 MB je Beleg an, auch ältere PNG- und PDF-Belege blei
 1. Beim Hoster eine leere MariaDB-Datenbank anlegen (je Wahl eine eigene).
 2. `npm run deploy` baut und lädt per SSH hoch (`server/deploy.ps1`). Die Standardziele
    (Strato-Zugang, `-Webroot Seniorenclub`, `-AppPath wahlassistent`) stammen aus der
-   Mitgliederverwaltung; andere Ziele z. B. mit `npm run deploy -- -Webroot <ordner>`. Mit
-   `-SkipUpload` entsteht nur das Paket unter `.deploy/`. `bilder/` beim Hoster bleibt dabei
-   unangetastet.
+   Mitgliederverwaltung; andere Ziele z. B. mit
+   `npm run deploy -- -Webroot <ordner> -BaseUrl https://example.com/wahlassistent/`.
+   Mit `-SkipUpload` entstehen nur das Paket und seine SHA-256-Prüfsummen unter `.deploy/`.
+   Upload und Prüfung erfolgen in einem neuen Versionsverzeichnis; erst danach wird umgeschaltet.
 3. Die DB-Zugangsdaten stehen als `STRATO_DB_HOST`, `STRATO_DB_NAME`, `STRATO_DB_USER` und
    `STRATO_DB_PASSWORD` in der `.env` (siehe `.env.example`), der Absender der Links an die
    Wahlvorsteher als `STRATO_MAIL_FROM` (ein Postfach der eigenen Domain; versendet wird mit PHP
-   `mail()`). Daraus erzeugt das Deploy jedes Mal `php-api/config.local.php`. Ohne diese Einträge bleibt die Datei beim Hoster, wie sie ist.
+   `mail()`). Daraus erzeugt das Deploy jedes Mal `php-api/config.local.php`. Ohne diese Einträge
+   übernimmt es die Datei aus der laufenden Version. Fehlt sie auch dort, wird nicht aktiviert.
 4. Gleich danach `https://<domain>/<app>/controlcenter/` aufrufen und dort das erste
    Admin-Konto anlegen. Die Tabellen entstehen dabei gleich mit. Bei einer schon bestehenden
    Datenbank einmal `php-api/migration-zugang.sql` einspielen (Spalten für Wahlvorsteher, Links und
@@ -227,6 +229,50 @@ JPEG; die API nimmt bis 20 MB je Beleg an, auch ältere PNG- und PDF-Belege blei
 `.htaccess` mit `Require all denied`. Wer die Belege lieber außerhalb des Webroots ablegt, setzt
 `bilder_path` in `config.local.php`. Für eine vollständige Sicherung werden DB-Export und
 Belegordner benötigt.
+
+### Versionswechsel und Rollback
+
+Die Programmversionen liegen beim Hoster unter
+`~/.wahlassistent-deploy/<SHA-256 von Webroot/AppPath>/releases/`, ausserhalb des Webroots.
+Der bisherige App-Pfad wird zum symbolischen Link auf die aktive Version; die öffentlichen URLs
+bleiben gleich. Der Hoster muss solche Links auch über Apache ausliefern können. Der SSH-Benutzer
+braucht Schreibrechte auf das übergeordnete App-Verzeichnis; dieses muss bereits existieren.
+
+Das Deploy prüft vor der Aktivierung das vollständige Datei-Inventar mit SHA-256, die PHP-Syntax
+und die beiden JSON-Dateien der eingestellten Wahl. Danach prüft es über HTTPS die Versionskennung,
+beide Seiten, die API-Datenbankverbindung und die HTTP-403-Sperren für Konfiguration und Belege.
+Scheitert diese Prüfung, stellt es automatisch die vorherige Version wieder her. Ein verspäteter
+Prüffehler darf eine inzwischen neu aktivierte Version nicht zurücknehmen.
+
+Bei der **ersten Umstellung** wird die bisherige Installation als `*-legacy` erhalten. Zwischen dem
+Verschieben des alten Verzeichnisses und dem Anlegen des Links kann es eine kurze Unterbrechung geben;
+diese Umstellung deshalb ausserhalb einer laufenden Auszählung durchführen. Ein abgebrochener Schritt
+wird beim nächsten Aufruf anhand eines Migrationsprotokolls repariert. Bei der Rückkehr zur
+Altinstallation wird auch die ursprüngliche Verzeichnisform wiederhergestellt – etwa wenn der
+Hoster symbolische Links nicht über HTTP ausliefert. Spätere Versionswechsel ersetzen den Link atomar.
+
+Manuell zur vorherigen Version zurückkehren, ohne Build und ohne neue `.env`-Konfiguration:
+
+```powershell
+npm run deploy -- -Rollback
+# Bei anderem Ziel dieselben Server-/Webroot-/AppPath-/BaseUrl-Parameter wie beim Deploy angeben.
+```
+
+Die Belege werden gemeinsam weiterverwendet: bei einer bestehenden Installation bleiben sie
+physisch in der erhaltenen Altinstallation, bei einer neuen unter der Versionsablage in `bilder/`.
+Auch nach einem Rollback bleiben zwischenzeitlich eingegangene Belege erhalten. Eine ausdrücklich
+gesetzte externe `bilder_path` bleibt ebenfalls unverändert. Konfigurationen werden pro Version
+aufbewahrt; ein Rollback stellt auch die damalige `config.local.php` wieder her.
+
+**Die Datenbank wird beim Versionswechsel und Rollback nicht zurückgesetzt.** Migrationen müssen
+mit der vorherigen Programmversion verträglich bleiben. Vor einer inkompatiblen Migration DB-Export,
+Belegordner und Konfiguration gemeinsam sichern und die Wiederherstellung in einer getrennten
+Installation prüfen. Ein Programm-Rollback ersetzt diesen Wiederherstellungstest nicht.
+
+Alte Versionen, abgebrochene Uploads und die gemeinsame Belegablage werden nicht automatisch gelöscht.
+Insbesondere `*-legacy` kann weiterhin die Belege enthalten und darf dann nicht entfernt werden.
+Falls die SSH-Verbindung beim Umschalten abbricht, ist der Erfolg unbekannt: aktive Version über
+`version.txt` prüfen und bei Bedarf `-Rollback` ausführen.
 
 ### Lokale Entwicklung (Docker)
 
@@ -297,6 +343,7 @@ oder Zettel, bricht das Skript vor Änderungen ab; fehlt es, legt das Skript es 
 npm test
 npm run test:php
 npm run test:e2e
+npm run test:deploy
 ```
 
 `npm test` prüft Erkennung und Oberfläche. `npm run test:php` lädt einmalig PHPUnit, fährt eine
@@ -306,6 +353,12 @@ Stapel, Belegprüfung, Anmeldung, Rollen, Wahllokalregistrierung und UTF-8. Ohne
 Logiktests, mit deutlicher Warnung. Stoppen: `npm run test:php:db:down`.
 Der Wahl-Hash muss in Browser und PHP byteweise gleich sein; `test/wahl.test.js` und
 `test/php/WahlTest.php` prüfen dieselben Werte.
+
+`npm run test:deploy` prüft Versionswechsel in einem Wegwerf-Linux-Container mit Apache:
+unvollständige Uploads, Syntaxfehler, Übernahme der bisherigen Installation, gemeinsame Belege,
+Rollback, unterbrochene Umstellung, konkurrierende Aktivierung und HTTP-Zugriffssperren.
+Der Hoster wird dabei nicht kontaktiert. Unter Windows überspringt `test:php` diese Linux-Tests;
+`test:deploy` führt sie vollständig aus.
 
 `npm run test:e2e` spielt den ganzen Weg im Browser durch (Playwright mit dem installierten Chrome):
 Admin registriert ein Wahllokal und schickt dem Wahlvorsteher seinen Link (der Stack legt die Mail als Datei

@@ -174,6 +174,13 @@ Siehe `docs/Konzeptstudie_Digitaler_Wahlassistent.md`, der implementierte Erkenn
   wird von `server/deploy.ps1` als `php-api/` neben `dist/` und `configuration.js` gelegt und liest
   Kalibrierung und Gebiet wie der Browser ueber `WAHL` aus `configuration.js`. Das Frontend spricht sie relativ unter
   `php-api/index.php/api/...` an, deshalb baut Vite mit `base: './'`.
+- Deploy: `server/deploy.ps1` laedt in Versionsverzeichnisse ausserhalb des Webroots, prueft
+  SHA-256/PHP/Wahldateien und schaltet den App-Link um (`server/deploy-release.php`, nur per SSH).
+  HTTP-Pruefung danach; bei Fehler Rueckkehr zur vorherigen Version. `-Rollback` ohne Build,
+  `-SkipUpload` nur Paket. Belege bleiben gemeinsam erhalten, Konfigurationen je Version;
+  Datenbankmigrationen werden nicht zurueckgenommen. Die erstmalige Umstellung archiviert die
+  Altinstallation (`*-legacy`), die weiterhin Belege enthalten kann: nicht automatisch loeschen.
+  `npm run test:deploy` prueft das auf Linux mit Apache im Wegwerf-Container.
 - Wie in der Mitgliederverwaltung werfen Handler ihre Antwort (`jsonResponse()` -> `ApiResponse`),
   `db()`, `config()`, `wahl()` und `requestStream()` sind die Test-Naehte. Neue Routen in
   `handleRequest()` diesem Muster folgen lassen.
