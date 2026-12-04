@@ -395,6 +395,8 @@ input:focus, select:focus, textarea:focus {
 .dashboard { display: grid; grid-template-columns: minmax(260px, 305px) minmax(0, 1fr); align-items: start; gap: 18px; }
 /* Unterhalb der klebenden Kopfzeile (60 px) stehen bleiben, nicht unter ihr. */
 .dashboard__karte { position: sticky; top: 76px; }
+.dashboard__alle-karten { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-items: start; gap: 18px; }
+.dashboard__alle-karten:empty { display: none; }
 .dashboard__inhalt { min-width: 0; }
 .dashboard__inhalt .panel { margin-bottom: 18px; }
 .dashboard__inhalt .raster .panel { margin-bottom: 0; }

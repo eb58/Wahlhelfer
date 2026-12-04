@@ -56,11 +56,14 @@ h('span', { class: 'kachel__nummer' }, bezirk));
 const wahlkreisName = ({ wahlkreis }) => wahlkreis?.name ?? 'Sonstige';
 const wahlkreisTitel = ({ wahlkreis }) => wahlkreis && `${wahlkreis.nummer} – ${wahlkreis.name}`;
 
-/** Jedes Wahllokal des Wahlkreises als Kachel, gefuellt nach Fortschritt, geteilt in Urnen- und Briefwahlbezirke. */
-const kachelKarte = (gruppe, gewaehlt) => h('section', { class: 'wahlkreis' },
+/**
+ * Jedes Wahllokal des Wahlkreises als Kachel, gefuellt nach Fortschritt, geteilt in Urnen- und Briefwahlbezirke.
+ * Den Stand nur mit `mitStand` (Gesamt) - im Wahlkreis steht er schon in den Kennzahlen daneben.
+ */
+const kachelKarte = (gruppe, gewaehlt, mitStand = false) => h('section', { class: 'wahlkreis' },
   gruppe.wahlkreis && h('h3', {}, wahlkreisName(gruppe),
     h('small', { title: gruppe.wahlkreis.beschreibung }, gruppe.wahlkreis.beschreibung),
-    h('span', {}, gruppeStand(gruppe))),
+    mitStand && h('span', {}, gruppeStand(gruppe))),
   [['Urne', gruppe.urne], ['Brief', gruppe.brief]].map(([art, lokale]) => lokale.length > 0 && h('div', { class: 'wahlkreis__zeile' },
     gruppe.wahlkreis && h('span', { class: 'wahlkreis__art' }, art),
     h('div', { class: 'kacheln' }, lokale.map(kachel(gewaehlt))))));
@@ -135,8 +138,11 @@ const dashboard = (kontext, route) => {
   const uebersicht = h('div');
   const detailBereich = h('div', { class: 'wahllokal-detail' });
   const rechts = h('div', { class: 'dashboard__inhalt' }, uebersicht, detailBereich);
+  // Nur in Gesamt: die Kachelkarten aller Wahlkreise nebeneinander ueber die volle Breite - die Lagekarte
+  // fuer grosse Bildschirme. Ein Klick auf eine Kachel oeffnet deren Wahlkreis mit dem Wahllokal.
+  const alleKarten = h('div', { class: 'dashboard__alle-karten' });
   werkzeuge.append(auswahlBlock);
-  inhalt.append(h('div', { class: 'dashboard' }, karte, rechts));
+  inhalt.append(h('div', { class: 'dashboard' }, karte, rechts, alleKarten));
   state.wahlkreis ??= loadWahlkreis();
   let { nummer } = route;
   let detail;
@@ -169,6 +175,7 @@ const dashboard = (kontext, route) => {
       : gruppe ? panel(`Wahllokale auf einen Blick (${data.wahllokale.length})`, kachelKarte(gruppe, nummer))
         : panel(`${gruppen.length} Wahlkreise`, wahlkreisListe(gruppen, select)));
     uebersicht.replaceChildren(...wahlkreisUebersicht(data, state, gruppe ? 'Erfassung im Wahlkreis' : 'Erfassung gesamt'));
+    alleKarten.replaceChildren(...(gruppe ? [] : gruppen.map(row => panel(null, kachelKarte(row, undefined, true)))));
     if (!nummer) return;
     const neu = !detail;
     detail ??= wahllokalDetail(kontext, nummer);

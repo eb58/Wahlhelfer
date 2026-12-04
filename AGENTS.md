@@ -141,7 +141,8 @@ Siehe `docs/Konzeptstudie_Digitaler_Wahlassistent.md`, der implementierte Erkenn
   Balken), `tabellen.js` (AG Grid: Theme, deutsche Texte), `auswertung.js` (reine Logik, getestet in
   `test/controlcenterAuswertung.test.js`). Tabellen immer mit AG Grid und `getRowId`, damit Sortierung
   und Filter die Aktualisierung ueberstehen. Das Dashboard zeigt vorgabemaessig alle Wahlkreise zusammen
-  ("Gesamt", links die Liste der Wahlkreise); nach Wahl eines Wahlkreises links dessen Kachelkarte, rechts
+  ("Gesamt", links die Liste der Wahlkreise, darunter ueber die volle Breite die Kachelkarten aller
+  Wahlkreise); nach Wahl eines Wahlkreises links dessen Kachelkarte, rechts
   dessen Ueberblick, nach Klick auf eine Kachel (`#dashboard/12518`, Esc schliesst) darunter das Wahllokal im
   Detail; eine eigene Detailseite gibt es nicht mehr, alte `#wahllokal/...`-Links fuehren dorthin. Ausgelegt
   auf breite Bildschirme. Ausgelegt auf 100-150 Wahllokale: `/api/ergebnisse`
