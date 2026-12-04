@@ -368,6 +368,8 @@ function mailer(?callable $override = null): callable
         }
         $from = (string) (config()['mail_from'] ?? '');
         if ($from === '') throw new ApiError('Kein Absender eingerichtet (mail_from in config.local.php).', 500);
+        // Sonst nimmt sendmail die Mail an und sie verschwindet ohne Fehlermeldung.
+        if (!filter_var($from, FILTER_VALIDATE_EMAIL)) throw new ApiError('Der Absender (mail_from) ist keine gültige E-Mail-Adresse.', 500);
         $name = mb_encode_mimeheader((string) (config()['mail_from_name'] ?? 'Wahlamt'), 'UTF-8', 'Q');
         $headers = ['From' => "$name <$from>", 'Content-Type' => 'text/plain; charset=UTF-8', 'Content-Transfer-Encoding' => '8bit', 'MIME-Version' => '1.0'];
         if (!mail($to, mb_encode_mimeheader($subject, 'UTF-8', 'Q'), $body, $headers, '-f' . $from))

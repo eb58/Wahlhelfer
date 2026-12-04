@@ -23,7 +23,11 @@ function Read-Env([string] $path) {
     $values = @{}
     if (Test-Path $path) {
         foreach ($line in Get-Content -LiteralPath $path -Encoding UTF8) {
-            if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$') { $values[$Matches[1]] = $Matches[2] -replace '^([''"])(.*)\1$', '$2' }
+            # Wie Docker Compose: ohne Anfuehrungszeichen beginnt mit " #" ein Kommentar.
+            if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$') {
+                $value = $Matches[2]
+                $values[$Matches[1]] = if ($value -match '^([''"])(.*)\1$') { $Matches[2] } else { $value -replace '\s+#.*$', '' }
+            }
         }
     }
     $values
