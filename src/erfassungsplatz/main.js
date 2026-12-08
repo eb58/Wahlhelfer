@@ -57,7 +57,8 @@ const renderStapel = () => {
   $('stapelKontrolle').hidden = !complete;
   $('stapelSenden').hidden = !complete;
   $('stapelSenden').disabled = state.busy || !$('eingangLeer').checked;
-  // Nur ein eindeutig erkannter Zettel kommt auf den Stapel; alle anderen legt der Wahlhelfer beiseite.
+  $('zettelAussondern').hidden = !state.pending || isUnambiguous(state.pending.result);
+  $('zettelAussondern').disabled = state.busy;
   $('zettelBestaetigen').hidden = !state.pending || !isUnambiguous(state.pending.result);
   $('zettelVerwerfen').hidden = !state.pending;
   $('zettelBestaetigen').disabled = state.busy;
@@ -375,19 +376,21 @@ $('stapelForm').addEventListener('submit', async event => {
 });
 // Belege gehen schon nach dem Bestaetigen zum Server; beim Senden bleibt dann kaum etwas uebrig.
 const upload = createVorabUpload({ put: putBild, hash: async bild => sha256(await bild.arrayBuffer()) });
-$('zettelBestaetigen').addEventListener('click', async () => {
+const storeAufnahme = async aussondern => {
   if (!state.pending || state.busy) return;
   state.busy = true;
   renderStapel();
   try {
     const { bild } = state.pending;
-    await storeStapel(addZettel(state.stapel, state.pending.result, bild));
+    await storeStapel(addZettel(state.stapel, state.pending.result, bild, { aussondern }));
     upload.vorab(bild);
     clearWertung();
     renderStapel();
   } catch (error) { showError($('stapelStatus'), error); }
   finally { state.busy = false; renderStapel(); }
-});
+};
+$('zettelBestaetigen').addEventListener('click', () => storeAufnahme(false));
+$('zettelAussondern').addEventListener('click', () => storeAufnahme(true));
 $('zettelVerwerfen').addEventListener('click', () => { clearWertung(); renderStapel(); });
 $('eingangLeer').addEventListener('change', renderStapel);
 $('stapelSenden').addEventListener('click', async () => {

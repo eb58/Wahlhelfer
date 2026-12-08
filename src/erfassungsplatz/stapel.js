@@ -16,12 +16,15 @@ export const getStapelKonflikt = (stapel, wahllokal, wahlHash) => {
     return `Der begonnene Stapel gehört zu Wahllokal ${stapel.wahllokal}. Bitte dessen Link öffnen und dort abschließen.`;
 };
 
-export const addZettel =(stapel, result, bild) => {
+export const addZettel = (stapel, result, bild, { aussondern = false } = {}) => {
   if (stapel.zettel.length >= stapel.soll) throw new Error('Stapel ist bereits vollständig.');
-  if (!isUnambiguous(result)) throw new Error('Nur eindeutig erkannte Stimmzettel kommen auf den Stapel.');
+  if (aussondern && isUnambiguous(result)) throw new Error('Eindeutigen Zettel bestätigen.');
+  if (!aussondern && !isUnambiguous(result)) throw new Error('Nur eindeutig erkannte Stimmzettel können bestätigt werden.');
   const zettel = {
     id: globalThis.crypto.randomUUID(),
-    stimmen: result.stimmen.map(({ id, status, treffer }) => ({ id, status, wahlvorschlaege: [...treffer] })),
+    stimmen: result.stimmen.map(({ id, status, treffer }) => aussondern
+      ? { id, status: 'zweifelsfall', wahlvorschlaege: [] }
+      : { id, status, wahlvorschlaege: [...treffer] }),
     ...(bild ? { bild } : {}),
   };
   return { ...stapel, zettel: [...stapel.zettel, zettel] };

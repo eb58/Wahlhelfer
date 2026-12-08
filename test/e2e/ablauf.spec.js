@@ -13,7 +13,6 @@ import { KONTEN, PASSWORT, WAHLLOKAL, readMails } from './stack.js';
 // Die synthetischen Fotos der BVV-Wahl (scripts/erzeugeSynthetischeFotos.js).
 const foto = datei => fileURLToPath(new URL(`../../Wahlen/bvv-reinickendorf-2026/testdaten/synthetisch/${datei}`, import.meta.url));
 const SPD = foto('gerade.jpg'); // L2
-const GRUENE = foto('schraeg.jpg'); // L3
 const MEHRFACH = foto('mehrfach.jpg'); // L1 + L3
 const QUER = foto('quer.jpg'); // L5, quer gespeichert
 
@@ -100,17 +99,11 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
     await vorstand.locator('#zettelBestaetigen').click();
     await expect(vorstand.locator('#stapelFortschritt')).toHaveText('1 / 2');
 
-    // Nicht eindeutig: kommt nicht auf den Stapel, der Zettel wird beiseitegelegt.
+    // Der ausgesonderte Papierzettel vervollständigt den Stapel als offener Prüffall.
     await aufnehmen(vorstand, MEHRFACH);
     await expect(vorstand.locator('#wertung')).toHaveAttribute('data-eindeutig', 'false');
     await expect(vorstand.locator('#zettelBestaetigen')).toBeHidden();
-    await vorstand.locator('#zettelVerwerfen').click();
-    await expect(vorstand.locator('#stapelFortschritt')).toHaveText('1 / 2');
-
-    await aufnehmen(vorstand, GRUENE);
-    await expect(vorstand.locator('#wertung')).toHaveAttribute('data-eindeutig', 'true');
-    await expect(vorstand.locator('#wertung')).toContainText('GRÜNE');
-    await vorstand.locator('#zettelBestaetigen').click();
+    await vorstand.locator('#zettelAussondern').click();
     await expect(vorstand.locator('#stapelFortschritt')).toHaveText('2 / 2');
 
     await vorstand.locator('#eingangLeer').check();
@@ -151,9 +144,8 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
   await test.step('Wahllokale und Detail mit Stapel und Beleg', async () => {
     await admin.goto('controlcenter/#wahllokale');
     const zeile = zeilen(admin).filter({ hasText: 'E2E-Wahllokal' });
-    // Auf den Stapel kommen nur eindeutige Zettel; bei nur einer Stimme gibt es damit keinen Prueffall.
     await expect(zeile).toContainText('Erfasst');
-    await expect(zeile).not.toContainText('Prüffälle offen');
+    await expect(zeile).toContainText('Prüffälle offen');
     await zeile.click();
     // Das Wahllokal kommt im Dashboard unter den Ueberblick des Wahlkreises; die Kachel bleibt markiert.
     await expect(admin).toHaveURL(new RegExp(`#dashboard/${WAHLLOKAL}$`));
@@ -188,9 +180,9 @@ test('Wahllokal anlegen, Stapel erfassen und im ControlCenter nachvollziehen', a
     await expect(zahlen.nth(0)).toHaveText('2'); // erfasst
     await expect(zahlen.nth(1)).toHaveText('0'); // CDU
     await expect(zahlen.nth(2)).toHaveText('1'); // SPD
-    await expect(zahlen.nth(3)).toHaveText('1'); // GRÜNE
+    await expect(zahlen.nth(3)).toHaveText('0'); // GRÜNE
     await admin.goto('controlcenter/#prueffaelle');
-    await expect(admin.getByText('0 Prüffälle in 0 Wahllokalen')).toBeVisible();
+    await expect(zeilen(admin)).toHaveCount(1);
     await admin.goto('controlcenter/#eingaenge');
     await expect(zeilen(admin)).toHaveCount(1);
   });

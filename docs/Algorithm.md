@@ -238,10 +238,11 @@ angegebene `auswahl`:
 - weniger klare Kreuze ohne unklare Felder: `leer`
 
 Ein Zettel ist eindeutig erkannt, wenn mindestens eine Stimme `gueltig` und jede weitere
-`gueltig` oder sicher `leer` ist. Nur solche Zettel kommen im Erfassungsplatz auf den Stapel
-(`isUnambiguous()`, `addZettel()`). Ein ganz leerer Zettel und jeder mit `mehrfach` oder
-`zweifelsfall` wird beiseitegelegt; darüber entscheidet der
-Wahlvorstand am Papierzettel.
+`gueltig` oder sicher `leer` ist. Diese Wertung kann der Wahlhelfer bestätigen.
+Bei einem ganz leeren Zettel, einer Mehrfachmarkierung oder einer unklaren Markierung
+kann er die Aufnahme wiederholen oder den Papierzettel für den Wahlvorstand aussondern.
+Beim Aussondern zählt der Zettel mit seinem Beleg zur Stapelgröße. Alle Stimmen dieses
+Zettels bleiben als `zweifelsfall` offen. Der Wahlvorstand entscheidet am Papierzettel.
 
 ## 8. Fehler- und Diagnoseverhalten
 

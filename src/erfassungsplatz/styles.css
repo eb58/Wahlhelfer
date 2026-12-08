@@ -180,7 +180,7 @@ input:not([type='checkbox'], [type='file']), select {
 
   /* Aufnehmen und Bestaetigen liegen am Smartphone ganz unten: der Daumen bleibt an einer Stelle.
      Sichtbar ist immer nur einer der beiden - sie teilen den Platz. */
-  #erfassenKnopf, #zettelBestaetigen {
+  #erfassenKnopf, #zettelBestaetigen, #zettelAussondern {
     position: fixed;
     z-index: 10;
     right: 12px;

@@ -54,3 +54,15 @@ test('Ein gespeicherter Stapel passt nur zu seiner Wahl und seinem Wahllokal', (
     assert.match(getStapelKonflikt(kaputt, '12518', 'bvv'), /beschädigt/);
   }
 });
+test('Aussondern zählt den ganzen Zettel mit Beleg und hält alle Stimmen offen', () => {
+  const stapel = createStapel('518', 1, 'wahl');
+  const bild = new Blob(['Beleg']);
+  const result = { stimmen: [
+    { id: 'erststimme', status: 'gueltig', treffer: ['E1'] },
+    { id: 'zweitstimme', status: 'mehrfach', treffer: ['Z1', 'Z2'] },
+  ] };
+  const { zettel } = addZettel(stapel, result, bild, { aussondern: true });
+  assert.equal(zettel.length, stapel.soll);
+  assert.equal(zettel[0].bild, bild);
+  assert.deepEqual(zettel[0].stimmen, result.stimmen.map(({ id }) => ({ id, status: 'zweifelsfall', wahlvorschlaege: [] })));
+});
