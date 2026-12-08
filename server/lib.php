@@ -434,7 +434,8 @@ function saveWahlvorsteher(mixed $value): array
 function sendeZugaenge(mixed $value): array
 {
     $alle = ($value['alle'] ?? false) === true;
-    $nummern = $alle ? array_column(query('SELECT nummer FROM wahllokal WHERE email IS NOT NULL AND zugang_hash IS NULL AND beendet IS NULL ORDER BY nummer'), 'nummer')
+    $offen = 'email IS NOT NULL AND zugang_hash IS NULL AND zugang_gesendet IS NULL AND beendet IS NULL';
+    $nummern = $alle ? array_column(query("SELECT nummer FROM wahllokal WHERE $offen ORDER BY nummer"), 'nummer')
         : (isList($value['nummern'] ?? null) ? array_map(static fn(mixed $nummer): string => text($nummer, 'Wahllokalnummer'), $value['nummern']) : null);
     if ($nummern === null) throw new ApiError('Wahllokale fehlen.');
     set_time_limit(max(60, 5 * count($nummern)));
@@ -446,7 +447,13 @@ function sendeZugaenge(mixed $value): array
             continue;
         }
         $kennung = bin2hex(random_bytes(32));
-        execute('UPDATE wahllokal SET zugang_hash = ?, zugang_gesendet = NOW(), beendet = NULL WHERE nummer = ?', [tokenHash($kennung), $nummer]);
+        $sql = 'UPDATE wahllokal SET zugang_hash = ?, zugang_gesendet = NOW(), beendet = NULL WHERE nummer = ?';
+        $params = [tokenHash($kennung), $nummer];
+        if ($alle) {
+            $sql .= " AND $offen AND email = ?";
+            $params[] = $lokal['email'];
+        }
+        if (!execute($sql, $params)->rowCount()) continue;
         try {
             $anrede = $lokal['vorsteher'] === null ? 'Guten Tag' : "Guten Tag {$lokal['vorsteher']}";
             mailer()($lokal['email'], "Wahlassistent: Ihr Link für Wahllokal {$lokal['nummer']}",

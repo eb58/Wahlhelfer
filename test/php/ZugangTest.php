@@ -92,6 +92,12 @@ final class ZugangTest extends DatabaseTestCase
 
         $this->anmelden($this->adminToken);
         $this->assertFalse($this->request('DELETE', '/api/zugaenge/518')->payload['zugaenge'][0]['aktiv']);
+        $this->wahllokal('519');
+        $this->vorsteher(['nummer' => '519', 'email' => 'neu@example.com']);
+        $versand = $this->request('POST', '/api/zugaenge', ['alle' => true])->payload;
+        $this->assertSame(['519'], $versand['gesendet']);
+        $this->assertFalse($versand['zugaenge'][0]['aktiv']);
+        $this->assertCount(3, $this->mails);
         $this->anmelden($this->kennung(1));
         $this->assertSame(401, $this->request('GET', '/api/session')->statusCode, 'gesperrt');
     }
